@@ -15,7 +15,7 @@
 
 ## 备份仅供对照
 
-原先克隆的 `references/T100-LiDAR` 实际来自 https://github.com/gandizm/T100-LiDAR ，固定提交 `5df2645b9d450cb12ee6441f7a7b66e74d1e1247`。保留现有路径和内容，不删除、不覆盖用户备份，也不将其作为原版正确性基准。
+原先克隆的 `references/T100-LiDAR` 用于台架期的备份对照。发布到同一个 GitHub 仓库时，历史备份直接通过固定提交访问，两个原作者的引用仍是独立子模块。 [历史备份固定提交](https://github.com/gandizm/T100-LiDAR/tree/5df2645b9d450cb12ee6441f7a7b66e74d1e1247)
 
 按两个固定提交的 Git blob 哈希比较：sdcnm 原版有 27 个受 Git 跟踪的文件；这些路径在 gandizm 备份中均存在，其中以下 4 个文件内容不同，此外备份还有新增文件和整合工程：
 

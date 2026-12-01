@@ -43,8 +43,28 @@ POINT_PORT = 60001
 IMU_PORT = 60003
 TELEMETRY_POLL_S = 2
 TEMPERATURE_FRESH_S = 6
+DEVICE_GYRO_UID = 0x00070004
+DEVICE_GYRO_FORMAT = struct.Struct("<fff")
+VERIFIED_GYRO_APP = bytes((26, 1, 1, 46))
 CONTROL_ERRORS = (OSError, ValueError, DeviceError, ProtocolError)
 BENCH_DIR = Path("G:/CodexResearch/t100_live_bench")
+
+
+def read_device_gyro_bias(client):
+    uid, size = DEVICE_GYRO_UID, DEVICE_GYRO_FORMAT.size
+    reply = client.request(0x32, 0x12, struct.pack("<II", uid, size))
+    if len(reply) != 9 + size or struct.unpack_from("<BII", reply) != (0, uid, size):
+        raise DeviceError("雷达未返回有效的设备端陀螺零偏")
+    if not all(math.isfinite(value) for value in DEVICE_GYRO_FORMAT.unpack_from(reply, 9)):
+        raise DeviceError("雷达返回的设备端零偏包含无效数值")
+    return reply[9:]
+
+
+def merge_gyro_bias(baseline, residual):
+    values = tuple(old + delta for old, delta in zip(DEVICE_GYRO_FORMAT.unpack(baseline), residual, strict=True))
+    if not all(math.isfinite(value) for value in values):
+        raise ValueError("合并后的零偏数值无效")
+    return DEVICE_GYRO_FORMAT.pack(*values)
 
 
 def load_gyro_default(path, source_ip):
@@ -178,6 +198,8 @@ class PreviewReceiver(StreamReceiver):
         self.last_imu_at = None
         self.attitude = Attitude(default_gyro_bias, default_gyro_mode)
         self.core_temperature = None
+        self.device_app_version = None
+        self.status_received_at = None
         self.vibration_samples = deque()
         self.vibration_at = 0
         self.vibration = None
@@ -291,11 +313,20 @@ class PreviewReceiver(StreamReceiver):
                 self.core_temperature = None
                 self.attitude.set_work_mode(mode)
 
-    def update_temperature(self, celsius):
+    def update_status(self, fields):
         now = time.monotonic()
         with self.lock:
-            self.core_temperature = (now, celsius)
-            self.attitude.observe_temperature(celsius, now)
+            self.status_received_at = now
+            self.device_app_version = fields.get(0x8002)
+            temp = fields.get(0x8007)
+            if temp is not None and len(temp) == 4:
+                celsius = struct.unpack("<i", temp)[0] / 100
+                self.core_temperature = (now, celsius)
+                self.attitude.observe_temperature(celsius, now)
+
+    def supports_device_gyro_write(self, now):
+        return (self.device_app_version == VERIFIED_GYRO_APP and self.status_received_at is not None
+                and now - self.status_received_at < TEMPERATURE_FRESH_S)
 
     def temperature_at(self, now):
         if self.core_temperature is None:
@@ -303,11 +334,11 @@ class PreviewReceiver(StreamReceiver):
         last_at, celsius = self.core_temperature
         return celsius if now - last_at < TEMPERATURE_FRESH_S else None
 
-    def calibrate_gyro(self, duration):
+    def calibrate_gyro(self, duration, baseline):
         with self.lock:
             if self.last_imu_at is None or time.monotonic() - self.last_imu_at >= 0.5:
                 raise DeviceError("没有新鲜的 IMU 数据")
-            self.attitude.start_calibration(duration)
+            self.attitude.start_calibration(duration, device_baseline=baseline)
             return self.attitude.calibration_status()
 
     def gyro_calibration_detail(self):
@@ -320,7 +351,16 @@ class PreviewReceiver(StreamReceiver):
             else:
                 imu = {"gyro_deg_s": [math.degrees(value) for value in self.imu["gyro_rad_s"]],
                        "acc_g": self.imu["acc_g"]}
-            return {"calibration": self.attitude.calibration_status(detail=True), "imu": imu,
+            calibration = self.attitude.calibration_status(detail=True)
+            baseline, residual = self.attitude.calibration_device_baseline, self.attitude.candidate_bias
+            plan = None
+            if baseline is not None and residual is not None:
+                merged = merge_gyro_bias(baseline, residual)
+                plan = {"baseline_rad_s": DEVICE_GYRO_FORMAT.unpack(baseline),
+                        "residual_rad_s": residual, "merged_rad_s": DEVICE_GYRO_FORMAT.unpack(merged),
+                        "ready": self.supports_device_gyro_write(now)
+                        and self.attitude.work_mode == self.attitude.calibration_mode}
+            return {"calibration": calibration, "imu": imu, "device_write_plan": plan,
                     "core_temperature_c": self.temperature_at(now)}
 
     def stop_gyro_calibration(self):
@@ -337,6 +377,26 @@ class PreviewReceiver(StreamReceiver):
         with self.lock:
             self.attitude.apply_calibration(candidate_id)
             return self.attitude.calibration_status()
+
+    def enable_gyro_bias(self, enabled):
+        with self.lock:
+            self.attitude.set_bias_enabled(enabled)
+            return self.attitude.calibration_status()
+
+    def device_gyro_calibration(self, candidate_id):
+        with self.lock:
+            self.attitude.require_candidate(candidate_id)
+            baseline = self.attitude.calibration_device_baseline
+            if baseline is None:
+                raise DeviceError("这次采集没有设备零偏基线，请重新采集")
+            if not self.supports_device_gyro_write(time.monotonic()):
+                raise DeviceError("等待已验证固件 26.01.01.46 的状态回读")
+            merged = merge_gyro_bias(baseline, self.attitude.candidate_bias)
+            return baseline, merged, self.attitude.calibration_status(detail=True)
+
+    def device_gyro_write_finished(self, write):
+        with self.lock:
+            self.attitude.device_bias_changed(write)
 
     def preview(self, window_ms, *, framed=False, sweep=False, after=None):
         with self.lock:
@@ -447,9 +507,7 @@ class ScanMode:
                         frame = Frame.decode(raw)
                         if (frame.command_set, frame.command_id) != (1, 2):
                             continue
-                        temp = decode_status(frame.payload).get(0x8007)
-                        if temp is not None and len(temp) == 4:
-                            self.receiver.update_temperature(struct.unpack("<i", temp)[0] / 100)
+                        self.receiver.update_status(decode_status(frame.payload))
                     except ProtocolError:
                         continue
                 if time.monotonic() >= next_poll:
@@ -464,6 +522,52 @@ class ScanMode:
     def status(self):
         with self.lock:
             return self.read(self.client)
+
+    def calibrate_gyro(self, duration):
+        with self.lock:
+            target = self.client.target_state()
+            self.receiver.update_work_mode(target)
+            try:
+                baseline = read_device_gyro_bias(self.client)
+            except CONTROL_ERRORS:
+                baseline = None
+            return self.receiver.calibrate_gyro(duration, baseline)
+
+    def merge_device_gyro(self, candidate_id, directory):
+        if directory is None:
+            raise DeviceError("请先用 --capture-dir 指定备份目录")
+        with self.lock:
+            self.receiver.update_work_mode(self.client.target_state())
+            baseline, merged, calibration = self.receiver.device_gyro_calibration(candidate_id)
+            if read_device_gyro_bias(self.client) != baseline:
+                raise DeviceError("设备零偏已变化，请重新采集")
+            directory.mkdir(parents=True, exist_ok=True)
+            backup = directory / f"device_gyro_{datetime.now():%Y%m%d_%H%M%S_%f}.json"
+            write = {"status": "unverified", "path": str(backup), "uid": f"0x{DEVICE_GYRO_UID:08x}",
+                     "original_hex": baseline.hex(), "merged_hex": merged.hex()}
+            record = {"source_ip": self.source, "app_version": "26.01.01.46",
+                      "calibration": calibration, "write": write}
+            with backup.open("x", encoding="utf-8") as output:
+                json.dump(record, output, ensure_ascii=False, indent=2, allow_nan=False)
+            try:
+                ack = self.client.request(0x32, 0x13, struct.pack("<II", DEVICE_GYRO_UID, len(merged)) + merged)
+                write["ack_hex"] = ack.hex()
+                if ack != b"\0":
+                    raise DeviceError(f"设备端写入应答 {ack.hex() or '为空'}")
+                readback = read_device_gyro_bias(self.client)
+                write["readback_hex"] = readback.hex()
+                if readback != merged:
+                    raise DeviceError("设备端读回值与目标不一致")
+                write["status"] = "verified"
+            except CONTROL_ERRORS as exc:
+                write["error"] = str(exc)
+                raise DeviceError(f"{exc} · 原值备份 {backup}") from exc
+            finally:
+                self.receiver.device_gyro_write_finished(write.copy())
+                updated = backup.with_suffix(".tmp")
+                updated.write_text(json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+                updated.replace(backup)
+            return write
 
     @staticmethod
     def read(client):
@@ -739,7 +843,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
         gyro_controls = {"/api/imu/stop-calibration": self.server.receiver.stop_gyro_calibration,
                          "/api/imu/clear-calibration": self.server.receiver.clear_gyro_calibration,
                          "/api/imu/save-calibration": self.save_calibration}
-        if self.path not in ("/api/fov", "/api/imu/calibrate", "/api/imu/apply-calibration", *gyro_controls):
+        candidate_actions = ("/api/imu/apply-calibration", "/api/imu/merge-device-calibration")
+        if self.path not in ("/api/fov", "/api/imu/calibrate", "/api/imu/enable-compensation",
+                             *candidate_actions, *gyro_controls):
             self.send_error(404)
             return
         hosts = {f"{host}:{self.server.server_port}" for host in ("localhost", "127.0.0.1")}
@@ -759,9 +865,12 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 duration = data.get("duration_s", CALIBRATION_DURATIONS[0])
                 if type(duration) is not int or duration not in CALIBRATION_DURATIONS:
                     raise ValueError
-            elif self.path == "/api/imu/apply-calibration":
+            elif self.path in candidate_actions:
                 if (not isinstance(data, dict) or data.keys() != {"candidate_id"} or
                         not isinstance(data["candidate_id"], str) or len(data["candidate_id"]) != 32):
+                    raise ValueError
+            elif self.path == "/api/imu/enable-compensation":
+                if not isinstance(data, dict) or data.keys() != {"enabled"} or type(data["enabled"]) is not bool:
                     raise ValueError
             elif self.path in gyro_controls:
                 if data != {}:
@@ -772,11 +881,16 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self.reply(400, '{"error":"控制参数无效，请刷新网页后重试"}'.encode(), "application/json")
             return
         if self.path == "/api/imu/calibrate":
-            self.send_control_result(lambda: self.server.receiver.calibrate_gyro(duration))
+            self.send_control_result(lambda: self.server.scan_mode.calibrate_gyro(duration))
         elif self.path == "/api/imu/apply-calibration":
-            self.send_control_result(lambda: self.server.receiver.apply_gyro_calibration(data["candidate_id"]))
+            self.send_gyro_control(lambda: self.server.receiver.apply_gyro_calibration(data["candidate_id"]))
+        elif self.path == "/api/imu/enable-compensation":
+            self.send_gyro_control(lambda: self.server.receiver.enable_gyro_bias(data["enabled"]))
+        elif self.path == "/api/imu/merge-device-calibration":
+            self.send_control_result(lambda: self.server.scan_mode.merge_device_gyro(
+                data["candidate_id"], self.server.recording.directory))
         elif self.path in gyro_controls:
-            self.send_control_result(gyro_controls[self.path])
+            self.send_gyro_control(gyro_controls[self.path])
         elif action in ("record", "record_imu"):
             self.send_control_result(lambda: self.server.recording.start(value, imu_only=action == "record_imu"))
         elif action == "save_diagnostics":
@@ -820,6 +934,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
         with path.open("x", encoding="utf-8") as output:
             json.dump(diagnostics, output, ensure_ascii=False, indent=2)
         return {"path": str(path)}
+
+    def send_gyro_control(self, operation):
+        with self.server.scan_mode.lock:
+            self.send_control_result(operation)
 
     def send_control_result(self, operation):
         try:

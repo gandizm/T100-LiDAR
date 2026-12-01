@@ -12,9 +12,9 @@
       "local_source_changes": false
     },
     {
-      "path": "references/T100-LiDAR",
+      "historical_local_path": "references/T100-LiDAR",
       "url": "https://github.com/gandizm/T100-LiDAR.git",
-      "role": "user_backup_for_comparison_only",
+      "role": "historical_backup_for_comparison_pinned_in_own_repository_history",
       "branch_at_clone": "main",
       "commit": "5df2645b9d450cb12ee6441f7a7b66e74d1e1247",
       "shallow": false,

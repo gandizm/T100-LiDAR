@@ -143,6 +143,9 @@
   .tool-fields input, .tool-fields select { min-width: 0; max-width: 100%; font: inherit; border: 1px solid #385569; border-radius: 5px; background: #0b1621; color: #e7f0f7; padding: 5px; }
   .tool-fields input[type=number] { width: 73px; }
   .tool-actions { margin-top: 8px; }
+  #device-gyro-values { width: 100%; border-collapse: collapse; font: 12px ui-monospace, monospace; }
+  #device-gyro-values th, #device-gyro-values td { padding: 6px 3px; text-align: right; border-bottom: 1px solid #294653; }
+  #device-gyro-values th:first-child { text-align: left; }
   #diagnostic-output { max-height: min(28dvh, 240px); margin: 8px 0 0; padding: 8px; overflow: auto; color: #c9e1f1; background: #0b1621; border-radius: 6px; font-size: 11px; }
   #record-status { min-height: 1em; }
   @media (max-width: 430px) {
@@ -227,6 +230,7 @@
     <label title="静置或缓慢运动时估计重力方向"><input id="level" type="checkbox" checked> 重力调平</label>
     <label title="将相对航向应用到点云和方向叠加"><input id="relative-yaw" type="checkbox"> 航向叠加</label>
     <button id="zero-yaw" type="button" disabled>设航向零点</button>
+    <label title="仅影响此网页的姿态积分"><input id="gyro-enable" type="checkbox" disabled> 网页零偏补偿</label>
     <button id="calibrate-gyro" type="button" aria-haspopup="dialog">标定陀螺零偏</button>
   </div>
   <span id="scale"></span>
@@ -268,6 +272,7 @@
     <button type="button" data-tool="roi-panel" aria-pressed="true">ROI 扇区</button>
     <button type="button" data-tool="stream-panel" aria-pressed="false">推流设置</button>
     <button type="button" data-tool="diagnostics-panel" aria-pressed="false">诊断与录包</button>
+    <button type="button" data-tool="device-gyro-panel" aria-pressed="false">设备端陀螺零偏</button>
   </nav>
   <section id="roi-panel" class="tool-panel">
     <p id="roi-window-text">等待读回当前扇区</p>
@@ -313,6 +318,22 @@
     </form>
     <p id="record-status" role="status"></p>
     <pre id="diagnostic-output" hidden></pre>
+  </section>
+  <section id="device-gyro-panel" class="tool-panel" hidden>
+    <p id="device-gyro-status">读取标定结果…</p>
+    <table id="device-gyro-values" hidden>
+      <thead><tr><th scope="col">rad/s</th><th scope="col">X</th><th scope="col">Y</th><th scope="col">Z</th></tr></thead>
+      <tbody>
+        <tr id="device-gyro-baseline"><th scope="row">设备原值</th><td></td><td></td><td></td></tr>
+        <tr id="device-gyro-residual"><th scope="row">实测残差</th><td></td><td></td><td></td></tr>
+        <tr id="device-gyro-merged"><th scope="row">合并目标</th><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="tool-actions">
+      <button id="device-gyro-open-calibration" type="button">打开标定</button>
+      <button id="device-gyro-write" type="button" disabled>合并并写入设备</button>
+    </div>
+    <p>写入前保存设备原值，写后核对读回，并停用基于旧设备零偏的网页补偿。</p>
   </section>
   <p id="tool-note" role="status"></p>
 </dialog>
@@ -360,6 +381,7 @@
   let gyroNotice = '';
   let gyroPlot = 'trace', gyroDetails = null, gyroDetailBusy = false;
   let previousGyroState = null, gyroToastTimer;
+  let gyroToggleBusy = false, deviceGyroBusy = false, deviceGyroPoll = false, deviceGyroCandidate = null;
   let scanBusy = false;
   let configuredRoi = null;
   let targetState = null;
@@ -405,6 +427,10 @@
     const fresh = imu?.age_ms != null && imu.age_ms < 500;
     const state = calibration?.state;
     gyroCandidate = calibration?.candidate_id ?? null;
+    if (!gyroToggleBusy) {
+      el('gyro-enable').checked = calibration?.bias_enabled === true;
+      el('gyro-enable').disabled = calibration?.bias_deg_s == null;
+    }
     if (state === 'collecting') button.textContent = '标定中 · ' + Math.ceil(calibration.remaining_s) + ' s';
     else if (state === 'analyzing') button.textContent = '正在分析';
     else if (state === 'pending') button.textContent = '标定完成 · 查看';
@@ -426,6 +452,7 @@
         ? ` · 标定时 ${thermal.min_c.toFixed(2)}–${temperatureText(thermal.max_c)}` : '');
     const active = values === undefined ? '网页额外补偿关闭' : calibration.bias_active
       ? source + ' ' + values + ' °/s' + condition
+      : !calibration.bias_enabled ? '网页额外补偿关闭'
       : mode ? '网页补偿暂停 · 标定模式 ' + mode : '网页补偿暂停 · 旧记录缺少模式';
     el('imu-bias').textContent = fresh ? active + (corrected ? ' · 校正后 ' + corrected + ' °/s' : '') : '';
   }
@@ -513,8 +540,9 @@
     const state = details.calibration, imu = details.imu, report = state.report;
     const busy = state.state === 'collecting' || state.state === 'analyzing';
     const labels = {collecting: '采集中 · 剩余 ' + Math.ceil(state.remaining_s) + ' s', analyzing: '分析静止段和噪声',
-      pending: '标定完成 · 等待确认', motion: '有效静止段不足', interrupted: '采集已中断', stopped: '采集已停止'};
-    el('gyro-state').textContent = labels[state.state] ?? (report?.bias_deg_s ? '标定完成 · 已应用' : '等待采集');
+      pending: '标定完成 · 等待确认', motion: '有效静止段不足', interrupted: '采集已中断', stopped: '采集已停止',
+      device_written: '设备已写入 · 读回一致', device_unverified: '设备写入状态待核对'};
+    el('gyro-state').textContent = labels[state.state] ?? (report?.bias_deg_s ? '标定完成 · 网页补偿已保存' : '等待采集');
     el('gyro-count').textContent = number.format(state.samples) + ' 样本' + (report?.accepted_samples != null ? ' · 有效 ' + number.format(report.accepted_samples) : '');
     el('gyro-progress').value = state.elapsed_s / state.duration_s;
     const mode = state.work_mode ?? (state.samples ? null : state.active_work_mode);
@@ -530,7 +558,7 @@
     el('stop-gyro').disabled = !busy || gyroRequest;
     el('clear-gyro').disabled = busy || gyroRequest || (state.samples === 0 && !report && state.state !== 'stopped');
     el('save-gyro').disabled = busy || gyroRequest || state.samples === 0;
-    el('apply-gyro').hidden = state.candidate_id == null;
+    el('apply-gyro').hidden = state.candidate_id == null || state.state === 'ready';
     const sameMode = state.work_mode != null && state.work_mode === state.active_work_mode;
     el('apply-gyro').disabled = gyroRequest || !sameMode;
     gyroCandidate = state.candidate_id;
@@ -1178,6 +1206,37 @@
     }
     el('tool-note').textContent = '';
     if (tab === 'diagnostics-panel') updateRecording();
+    if (tab === 'device-gyro-panel') refreshDeviceGyro();
+  }
+
+  async function refreshDeviceGyro() {
+    if (!el('device-tools').open || el('device-gyro-panel').hidden || deviceGyroBusy || deviceGyroPoll) return;
+    deviceGyroPoll = true;
+    try {
+      const {calibration, device_write_plan: plan} = await requestJson('/api/imu/calibration');
+      deviceGyroCandidate = plan?.ready ? calibration.candidate_id : null;
+      el('device-gyro-write').disabled = !deviceGyroCandidate;
+      el('device-gyro-values').hidden = !plan;
+      if (plan) {
+        for (const key of ['baseline', 'residual', 'merged']) {
+          [...el('device-gyro-' + key).cells].slice(1).forEach(
+            (cell, axis) => { cell.textContent = plan[key + '_rad_s'][axis].toFixed(7); });
+        }
+      }
+      const write = calibration.device_write, temp = calibration.temperature;
+      el('device-gyro-status').textContent = write
+        ? (write.status === 'verified' ? '设备零偏已读回核对 · ' : '设备写入状态待核对 · ') + write.path
+        : plan ? `标定模式 ${calibration.work_mode}` + (temp ? ` · ${temp.min_c.toFixed(2)}–${temperatureText(temp.max_c)}` : '') +
+          (plan.ready ? '' : ' · 请切回标定模式并等待设备状态')
+        : '完成一轮带设备原值的静止标定后，可在此预览并合并写入。';
+    } catch (error) {
+      deviceGyroCandidate = null;
+      el('device-gyro-write').disabled = true;
+      el('device-gyro-values').hidden = true;
+      el('device-gyro-status').textContent = error.message;
+    } finally {
+      deviceGyroPoll = false;
+    }
   }
 
   async function readDiagnostics() {
@@ -1380,6 +1439,21 @@
     el('gyro-dialog').showModal();
     refreshGyroDialog();
   };
+  el('gyro-enable').onchange = async event => {
+    const control = event.currentTarget;
+    gyroToggleBusy = true;
+    control.disabled = true;
+    try {
+      const result = await requestJson('/api/imu/enable-compensation', {enabled: control.checked});
+      control.checked = result.bias_enabled;
+    } catch (error) {
+      control.checked = !control.checked;
+      gyroToast(error.message);
+    } finally {
+      gyroToggleBusy = false;
+      control.disabled = false;
+    }
+  };
   el('start-gyro').onclick = () => {
     gyroPlot = 'trace';
     gyroAction('/api/imu/calibrate', {duration_s: Number(el('gyro-duration').value)});
@@ -1407,6 +1481,27 @@
   el('target-toggle').onclick = () => scanChange('target', 3 - targetState);
   el('show-tools').onclick = () => { el('device-tools').showModal(); showScanStatus(); };
   for (const button of document.querySelectorAll('[data-tool]')) button.onclick = () => selectTool(button.dataset.tool);
+  el('device-gyro-open-calibration').onclick = () => {
+    el('device-tools').close();
+    el('calibrate-gyro').click();
+  };
+  el('device-gyro-write').onclick = async () => {
+    const candidate = deviceGyroCandidate;
+    if (!candidate || !confirm('将表中的合并目标写入雷达。写入前会保存原值，确认继续？')) return;
+    deviceGyroBusy = true;
+    el('device-gyro-write').disabled = true;
+    el('tool-note').textContent = '正在备份、写入和读回…';
+    try {
+      await requestJson('/api/imu/merge-device-calibration', {candidate_id: candidate});
+      el('tool-note').textContent = '设备端写入完成，读回一致。';
+    } catch (error) {
+      el('tool-note').textContent = error.message;
+    } finally {
+      deviceGyroBusy = false;
+      refreshDeviceGyro();
+    }
+  };
+  setInterval(refreshDeviceGyro, 1000);
   el('roi-form').onsubmit = event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);

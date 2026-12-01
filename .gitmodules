@@ -1,6 +1,3 @@
-[submodule "references/T100-LiDAR"]
-	path = references/T100-LiDAR
-	url = https://github.com/gandizm/T100-LiDAR.git
 [submodule "references/mid360_agras_t100_lidar_driver"]
 	path = references/mid360_agras_t100_lidar_driver
 	url = https://github.com/AkiyamaYukina/mid360_agras_t100_lidar_driver.git

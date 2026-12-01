@@ -16,3 +16,4 @@ captures/
 *.mp4
 *.fw.sig
 *.cfg.sig
+/references/T100-LiDAR/
