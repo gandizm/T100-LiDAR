@@ -1,0 +1,195 @@
+"""Six-axis attitude for the viewer. Gravity corrects tilt, leaving heading relative."""
+
+import math
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
+
+from gyro_calibration import CALIBRATION_DURATIONS, estimate_calibration
+
+
+CALIBRATION_WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="imu-calibration")
+
+
+def multiply(a, b):
+    w, x, y, z = a
+    u, i, j, k = b
+    return (w*u - x*i - y*j - z*k, w*i + x*u + y*k - z*j,
+            w*j - x*k + y*u + z*i, w*k + x*j - y*i + z*u)
+
+
+def normalize(vector):
+    length = math.hypot(*vector)
+    return tuple(v / length for v in vector)
+
+
+def step(angular_velocity, seconds):
+    speed = math.hypot(*angular_velocity)
+    if speed < 1e-12:
+        return (1.0, 0.0, 0.0, 0.0)
+    angle = speed * seconds * 0.5
+    factor = math.sin(angle) / speed
+    return (math.cos(angle), *(v * factor for v in angular_velocity))
+
+
+def rotate(q, v):
+    w, x, y, z = q
+    return multiply(multiply(q, (0.0, *v)), (w, -x, -y, -z))[1:]
+
+
+class Attitude:
+    """Body-to-world quaternion with a gravity reference and no heading reference."""
+
+    def __init__(self, default_bias=None):
+        self.q = None
+        self.previous_ns = None
+        self.epoch = 0
+        self.bias = default_bias
+        self.bias_source = None if default_bias is None else "default"
+        self.candidate_bias = None
+        self.candidate_id = None
+        self.calibration_samples = None
+        self.calibration_start_ns = None
+        self.calibration_result = "unavailable" if default_bias is None else "ready"
+        self.calibration_duration = CALIBRATION_DURATIONS[0]
+        self.calibration_elapsed = 0.0
+        self.calibration_total = 0
+        self.calibration_plot = []
+        self.calibration_report = None
+        self.calibration_future = None
+
+    def reset(self):
+        self.q = None
+        self.previous_ns = None
+        self.epoch += 1
+        if self.calibration_samples is not None:
+            self.finish_calibration("interrupted")
+
+    def start_calibration(self, duration=CALIBRATION_DURATIONS[0]):
+        self.poll_calibration()
+        if self.calibration_samples is not None or self.calibration_future is not None:
+            raise ValueError("陀螺零偏正在标定")
+        if type(duration) is not int or duration not in CALIBRATION_DURATIONS:
+            raise ValueError("标定时长必须为 4、60 或 300 秒")
+        self.candidate_bias = None
+        self.candidate_id = None
+        self.calibration_samples = []
+        self.calibration_start_ns = None
+        self.calibration_result = "collecting"
+        self.calibration_duration = duration
+        self.calibration_elapsed = 0.0
+        self.calibration_total = 0
+        self.calibration_plot = []
+        self.calibration_report = None
+
+    def apply_calibration(self, candidate_id):
+        self.poll_calibration()
+        if self.candidate_bias is None or self.candidate_id != candidate_id:
+            raise ValueError("该零偏候选已过期，请重新标定")
+        self.bias = self.candidate_bias
+        self.bias_source = "manual"
+        self.candidate_bias = None
+        self.candidate_id = None
+        self.calibration_result = "ready"
+
+    def finish_calibration(self, result):
+        self.calibration_samples = None
+        self.calibration_start_ns = None
+        self.calibration_result = result
+
+    def poll_calibration(self):
+        future = self.calibration_future
+        if future is None or not future.done():
+            return
+        self.calibration_future = None
+        try:
+            self.calibration_report = future.result()
+        except (ArithmeticError, ValueError):
+            self.calibration_result = "interrupted"
+            return
+        self.calibration_result = self.calibration_report["state"]
+        if self.calibration_result == "pending":
+            self.candidate_bias = self.calibration_report["bias_rad_s"]
+            self.candidate_id = uuid4().hex
+
+    def calibration_status(self, *, detail=False):
+        self.poll_calibration()
+        result = {
+            "state": self.calibration_result,
+            "duration_s": self.calibration_duration,
+            "elapsed_s": min(self.calibration_elapsed, self.calibration_duration),
+            "remaining_s": max(0.0, self.calibration_duration - self.calibration_elapsed)
+            if self.calibration_samples is not None else None,
+            "samples": self.calibration_total,
+            "bias_deg_s": None if self.bias is None else [math.degrees(value) for value in self.bias],
+            "bias_source": self.bias_source,
+            "candidate_deg_s": None if self.candidate_bias is None else [math.degrees(value) for value in self.candidate_bias],
+            "candidate_id": self.candidate_id,
+        }
+        if detail:
+            result["report"] = self.calibration_report
+            result["trace_deg_s"] = [[row[0], *(math.degrees(total / row[1]) for total in row[2:])]
+                                     for row in self.calibration_plot]
+        return result
+
+    def corrected_rate(self, gyro):
+        if self.bias is None:
+            return gyro
+        return tuple(value - zero for value, zero in zip(gyro, self.bias))
+
+    def observe_calibration(self, timestamp_ns, acc_g, gyro, interval):
+        if self.calibration_start_ns is None:
+            self.calibration_start_ns = timestamp_ns
+        elif interval is None or interval > 0.08:
+            self.finish_calibration("interrupted")
+            return
+        self.calibration_samples.append((timestamp_ns, acc_g, gyro))
+        self.calibration_elapsed = (timestamp_ns - self.calibration_start_ns) * 1e-9
+        self.calibration_total += 1
+        spacing = self.calibration_duration / 200
+        bucket = int(self.calibration_elapsed / spacing) * spacing
+        if not self.calibration_plot or self.calibration_plot[-1][0] != bucket:
+            self.calibration_plot.append([bucket, 0, 0.0, 0.0, 0.0])
+        plotted = self.calibration_plot[-1]
+        plotted[1] += 1
+        for axis in range(3):
+            plotted[axis + 2] += gyro[axis]
+        if self.calibration_elapsed < self.calibration_duration:
+            return
+        self.calibration_future = CALIBRATION_WORKER.submit(estimate_calibration, self.calibration_samples, self.bias)
+        self.finish_calibration("analyzing")
+
+    def update(self, timestamp_ns, acc_g, gyro):
+        if not all(math.isfinite(value) for value in (*acc_g, *gyro)):
+            return
+        interval = None if self.previous_ns is None else (timestamp_ns - self.previous_ns) * 1e-9
+        if interval is not None and -0.04 <= interval <= 0:
+            return
+        if interval is not None and (interval < 0 or interval > 0.15):
+            self.reset()
+            interval = None
+        self.previous_ns = timestamp_ns
+        if self.calibration_samples is not None:
+            self.observe_calibration(timestamp_ns, acc_g, gyro, interval)
+        corrected = self.corrected_rate(gyro)
+        magnitude = math.hypot(*acc_g)
+        gravity_usable = 0.85 <= magnitude <= 1.15
+        if self.q is None:
+            if gravity_usable and math.hypot(*corrected) < 0.35:
+                x, y, z = normalize(acc_g)
+                self.q = normalize((1 + z, y, -x, 0)) if z > -0.999999 else (0.0, 1.0, 0.0, 0.0)
+            return
+        if interval is None:
+            return
+
+        self.q = normalize(multiply(self.q, step(corrected, interval)))
+        if gravity_usable:
+            # Cross the measured up vector in the world frame with +Z. No heading correction.
+            gx, gy, _ = rotate(self.q, normalize(acc_g))
+            correction = step((gy, -gx, 0.0), 1.8 * interval)
+            self.q = normalize(multiply(correction, self.q))
+
+    def up_in_body(self):
+        if self.q is None:
+            return None
+        w, x, y, z = self.q
+        return (2*(x*z - w*y), 2*(y*z + w*x), 1 - 2*(x*x + y*y))

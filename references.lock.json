@@ -1,0 +1,56 @@
+{
+  "recorded_date": "2026-11-26",
+  "timezone": "Asia/Shanghai",
+  "repositories": [
+    {
+      "path": "references/sdcnm-T100-LiDAR",
+      "url": "https://github.com/sdcnm/T100-LiDAR.git",
+      "role": "primary_original_protocol_reference",
+      "branch_at_clone": "main",
+      "commit": "7e0aa6ad1ee3c70ca1c11a704b24db6245aecbff",
+      "shallow": false,
+      "local_source_changes": false
+    },
+    {
+      "path": "references/T100-LiDAR",
+      "url": "https://github.com/gandizm/T100-LiDAR.git",
+      "role": "user_backup_for_comparison_only",
+      "branch_at_clone": "main",
+      "commit": "5df2645b9d450cb12ee6441f7a7b66e74d1e1247",
+      "shallow": false,
+      "local_source_changes": false
+    },
+    {
+      "path": "references/mid360_agras_t100_lidar_driver",
+      "url": "https://github.com/AkiyamaYukina/mid360_agras_t100_lidar_driver.git",
+      "role": "primary_original_cpp_ros2_reference",
+      "branch_at_clone": "main",
+      "commit": "2669053d7fb615bfea22bc39a3a37c83edb14f54",
+      "shallow": false,
+      "local_source_changes": false
+    }
+  ],
+  "import_present_in_user_backup_only": {
+    "repository": "references/T100-LiDAR",
+    "path": "integrations/mid360_agras_t100_lidar_driver",
+    "upstream_commit": "492b4a237741a051f6cd0eb118dabd4e1b756e90"
+  },
+  "indexed_repositories": [
+    {
+      "url": "https://gitee.com/xiaobai0818/mid360-agras-viewer",
+      "commit": "eff5f9d42a2e4cc85631e11e04871b94304badbf",
+      "role": "viewer_and_configuration_table_reference"
+    },
+    {
+      "url": "https://gitee.com/xiaobai0818/mid360-agras-ros",
+      "commit": "b5048c29afbb2f34dc128b90730f98062cf45b20",
+      "role": "ros_driver_reference"
+    },
+    {
+      "url": "https://github.com/34fdsf232sa/ZhuoSKADI-RM-BK",
+      "path_in_repository": "agras_mid360",
+      "commit": "9ccf2980acafbc1be1bec4f85021f17a3242b1fa",
+      "role": "robot_integration_reference"
+    }
+  ]
+}

@@ -1,0 +1,1393 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T100 实时点云</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0a1119; color: #e7f0f7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+  header, footer { background: #101b26; }
+  header { display: grid; gap: 9px; padding: 10px 16px 8px; }
+  .title-row, #metrics, .scan-bar, .scan-buttons, .scan-readout, footer { display: flex; align-items: center; flex-wrap: wrap; }
+  .title-row, #metrics { gap: 5px 16px; }
+  h1 { font-size: 21px; margin: 0; }
+  #status { background: #493921; color: #ffdc99; padding: 4px 10px; border-radius: 6px; font-size: 13px; }
+  #status.live { background: #12392f; color: #9bffd2; }
+  #source, footer { color: #9db2c5; }
+  #metrics, .scan-readout { font-variant-numeric: tabular-nums; }
+  #metrics span { color: #a8bece; font-size: 12px; white-space: nowrap; }
+  #metrics strong, .scan-readout strong { color: #a5e1ff; font-size: 15px; }
+  .scan-bar { gap: 7px 14px; border-top: 1px solid #2a3f50; padding-top: 8px; }
+  .scan-buttons, .scan-readout { gap: 4px 7px; }
+  .scan-buttons button { white-space: nowrap; }
+  #roi-toggle { border-color: #48a1b2; color: #b2f2f7; }
+  #roi-toggle[aria-pressed="true"] { background: #173c49; }
+  #roi-switch-state { margin-left: 4px; padding: 1px 5px; border-radius: 4px; background: #0b1924; }
+  .scan-readout { gap: 4px 14px; color: #a8bece; font-size: 12px; }
+  #scan-status { color: #e0edf6; }
+  footer { gap: 5px 12px; padding: 7px 16px; border-top: 1px solid #223646; font-size: 12px; }
+  .view-tools { display: flex; align-items: center; gap: 5px 8px; flex-wrap: wrap; }
+  .window-tools { display: flex; gap: 4px 8px; align-items: center; flex-wrap: wrap; }
+  .window-tools select, .window-tools input { font: inherit; color: #e7f0f7; background: #0b1621; border: 1px solid #385569; border-radius: 5px; padding: 4px; }
+  .window-tools input { width: 55px; }
+  .window-tools input:disabled { opacity: .55; }
+  footer button { padding: 4px 8px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(250px, 28vw, 345px); min-height: 0; }
+  #viewport { position: relative; min-height: 0; overflow: hidden; }
+  #cloud { display: block; width: 100%; height: 100%; position: absolute; cursor: grab; touch-action: none; }
+  #cloud:active { cursor: grabbing; }
+  aside { display: grid; gap: 6px; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto; min-width: 0; min-height: 0; padding: 7px; background: #101b26; border-left: 1px solid #223646; color: #a8bece; font-size: 12px; }
+  aside h2 { color: #e7f0f7; font-size: 14px; margin: 0; }
+  aside p { margin: 0; line-height: 1.35; }
+  .pose-card, .range-card { display: grid; gap: 2px; min-width: 0; min-height: 0; border: 1px solid #2d495b; border-radius: 8px; background: #0b1621; padding: 7px; }
+  .pose-card { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .range-card { grid-template-rows: auto minmax(0, 1fr) clamp(34px, 6vh, 60px) auto; }
+  #coverage, #elevation, #live-fov { display: block; width: 100%; height: 100%; min-height: 0; }
+  .imu-card { display: grid; gap: 2px; padding: 1px 7px; }
+  #imu-data { font-variant-numeric: tabular-nums; }
+  #live-fov { cursor: grab; touch-action: none; }
+  #live-fov:active { cursor: grabbing; }
+  #pose-data { font-variant-numeric: tabular-nums; }
+  #blind-status[data-mode="boot"] { color: #ffc188; }
+  #blind-status[data-mode="full"] { color: #91e9eb; }
+  label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+  input[type=checkbox] { accent-color: #51c4e8; margin: 0; }
+  @media (max-height: 630px) {
+    .range-card { grid-template-rows: auto minmax(0, 1fr) auto; }
+    #elevation { display: none; }
+  }
+  @media (max-width: 700px) {
+    header, footer { padding-inline: 8px; }
+    header { gap: 6px; }
+    .title-row, #metrics, .scan-bar { gap: 4px 8px; }
+    .scan-buttons button { padding-inline: 7px; }
+    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 0.8fr); }
+    aside { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); border-left: 0; border-top: 1px solid #223646; padding: 4px; }
+    .imu-card, #elevation { display: none; }
+    .range-card { grid-template-rows: auto minmax(0, 1fr) auto; }
+  }
+  @media (max-height: 560px) {
+    .imu-card { display: none; }
+    aside { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+  }
+  @media (max-height: 560px) and (min-width: 701px) {
+    main { grid-template-columns: minmax(0, 1fr) clamp(330px, 36vw, 430px); }
+  }
+  #empty { position: absolute; inset: 0; display: grid; place-content: center; color: #bdccda; pointer-events: none; }
+  #empty[hidden] { display: none; }
+  button { color: #e7f0f7; background: #172b3b; border: 1px solid #385569; border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button:disabled { opacity: .56; cursor: default; }
+  #scale { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #show-tools { margin-left: auto; }
+  #show-tools, #show-fov { border-color: #3b8298; color: #b4ebfa; }
+  #gyro-dialog { width: min(720px, calc(100% - 20px)); max-height: calc(100dvh - 20px); padding: 20px;
+    border: 1px solid #3b6072; border-radius: 14px; background: #101d29; color: #e7f0f7; }
+  #gyro-dialog[open] { display: grid; gap: 12px; grid-template-rows: auto auto auto minmax(90px, 1fr) auto; }
+  #gyro-dialog::backdrop { background: #050a11ca; }
+  .gyro-heading, .gyro-progress-label, .gyro-plot-tabs, .gyro-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .gyro-heading h2 { margin: 0; font-size: 21px; }
+  .gyro-heading p, #gyro-hint { margin: 4px 0 0; color: #9db6cb; font-size: 12px; line-height: 1.35; }
+  .gyro-progress-label { margin-bottom: 6px; color: #a8bfd1; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #gyro-state { color: #c6efff; font-weight: 650; }
+  #gyro-progress { display: block; width: 100%; height: 6px; accent-color: #56d5e8; }
+  .gyro-axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .gyro-axis { min-width: 0; padding: 9px 10px; border: 1px solid #294653; border-radius: 8px; background: #0b1723; font-variant-numeric: tabular-nums; }
+  .gyro-axis:nth-child(1) { --axis: #64d9f6; }
+  .gyro-axis:nth-child(2) { --axis: #7fe0ab; }
+  .gyro-axis:nth-child(3) { --axis: #ffc583; }
+  .gyro-axis header { padding: 0; background: transparent; color: var(--axis); font-size: 11px; }
+  .gyro-axis output { display: block; margin: 3px 0; color: #edf5fb; font-size: clamp(17px, 4vw, 23px); font-weight: 650; }
+  .gyro-axis small { display: block; color: #9db6cb; font-size: 11px; overflow-wrap: anywhere; }
+  .gyro-plot { display: grid; grid-template-rows: auto minmax(68px, 1fr); gap: 7px; padding: 9px 10px 5px; min-height: 0; border-radius: 8px; border: 1px solid #294653; background: #09141f; }
+  .gyro-plot-tabs { justify-content: flex-start; }
+  .gyro-plot-tabs button { font-size: 11px; padding: 3px 8px; }
+  .gyro-plot-tabs button[aria-pressed="true"] { background: #193e50; border-color: #4395ab; }
+  #gyro-chart { display: block; width: 100%; height: clamp(100px, 24vh, 216px); min-height: 0; }
+  .gyro-actions > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .gyro-actions label { color: #a8bfd1; font-size: 12px; }
+  #gyro-duration { font: inherit; padding: 4px; border-radius: 5px; background: #0b1723; color: #e7f0f7; border: 1px solid #385569; }
+  #start-gyro, #apply-gyro { background: #18495b; border-color: #489fb5; }
+  #gyro-toast { position: fixed; z-index: 3; bottom: max(62px, calc(env(safe-area-inset-bottom) + 62px));
+    right: 16px; max-width: calc(100vw - 32px); background: #153b41; color: #d5fff8; border: 1px solid #479484;
+    border-radius: 8px; padding: 10px 14px; box-shadow: 0 6px 24px #03080e88; font-size: 13px; pointer-events: none; }
+  @media (max-height: 540px) { #gyro-dialog { gap: 7px !important; padding: 10px; } #gyro-chart { height: 89px; } .gyro-axis { padding: 5px 7px; } }
+  @media (max-width: 460px) { #gyro-dialog { padding: 11px; } .gyro-axis { padding: 7px 5px; } .gyro-heading h2 { font-size: 17px; } }
+  #fov-guide { width: min(1040px, calc(100% - 24px)); max-height: calc(100dvh - 28px); padding: 22px; border: 1px solid #3d576a; border-radius: 14px; background: #101b26; color: #e7f0f7; }
+  #fov-guide::backdrop { background: #050b13cc; }
+  #fov-guide .guide-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #fov-guide h2 { font-size: 22px; margin: 0; }
+  #fov-guide p { margin: 6px 0; color: #b6c9d7; line-height: 1.45; font-size: 13px; }
+  #fov-guide a { color: #a5e1ff; }
+  .fov-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  .fov-card { margin: 0; border-radius: 10px; border: 1px solid #284352; background: #0a131d; overflow: hidden; }
+  .fov-card figcaption { padding: 10px 12px 0; color: #bdd0de; }
+  .fov-card strong { display: block; font-size: 25px; color: #8cdef1; font-variant-numeric: tabular-nums; }
+  .fov-card canvas { display: block; width: 100%; aspect-ratio: 500 / 258; }
+  .fov-section { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 1fr); align-items: center; margin-top: 12px; background: #0a131d; border-radius: 10px; padding: 0 12px; }
+  .fov-section canvas { width: 100%; aspect-ratio: 440 / 125; }
+  @media (max-width: 660px) { .fov-comparison, .fov-section { grid-template-columns: 1fr; } }
+  #device-tools { width: min(700px, calc(100% - 20px)); max-height: calc(100dvh - 20px); border: 1px solid #3d576a; border-radius: 12px; background: #101b26; color: #e7f0f7; padding: 14px; font-size: 13px; }
+  #device-tools::backdrop { background: #050b13bb; }
+  .tools-head, .tool-tabs, .tool-actions, .tool-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .tools-head { justify-content: space-between; }
+  .tools-head h2 { margin: 0; font-size: 19px; }
+  .tool-tabs { margin-top: 10px; border-bottom: 1px solid #385569; padding-bottom: 8px; }
+  .tool-tabs button[aria-pressed="true"] { background: #173c49; color: #b2f2f7; border-color: #48a1b2; }
+  .tool-panel { margin-top: 10px; }
+  .tool-panel p, #tool-note { color: #a8bece; margin: 7px 0; overflow-wrap: anywhere; }
+  .tool-fields label { display: grid; gap: 3px; color: #c4d5e0; }
+  .tool-fields input, .tool-fields select { min-width: 0; max-width: 100%; font: inherit; border: 1px solid #385569; border-radius: 5px; background: #0b1621; color: #e7f0f7; padding: 5px; }
+  .tool-fields input[type=number] { width: 73px; }
+  .tool-actions { margin-top: 8px; }
+  #diagnostic-output { max-height: min(28dvh, 240px); margin: 8px 0 0; padding: 8px; overflow: auto; color: #c9e1f1; background: #0b1621; border-radius: 6px; font-size: 11px; }
+  #record-status { min-height: 1em; }
+  @media (max-width: 430px) {
+    #device-tools { padding: 10px; }
+    #show-tools { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="title-row">
+    <h1>T100 实时点云</h1>
+    <span id="status" role="status">等待实机数据</span>
+    <span id="source"></span>
+    <button id="show-tools" type="button">设备工具</button>
+    <button id="show-fov" type="button">视野示意</button>
+  </div>
+  <div id="metrics">
+    <span>UDP 吞吐 <strong id="mbps">—</strong> Mb/s</span>
+    <span>点云 <strong id="cloud-rate">—</strong> 包/秒</span>
+    <span>IMU <strong id="imu-rate">—</strong> 包/秒</span>
+    <span title="UDP 点云包里的所有点槽，包括无回波点">收到 <strong id="point-rate">—</strong> 点槽/秒</span>
+    <span title="最近 1 秒通过坐标过滤的点数">有效 <strong id="valid-rate">—</strong> 点/秒</span>
+    <span>本次累计 <strong id="raw-total">0</strong> 点</span>
+    <span>累计有效 <strong id="valid-total">0</strong> 点</span>
+    <span title="当前显示窗口内通过坐标过滤的全部点">当前窗有效 <strong id="window-count">0</strong> 点</span>
+    <span title="当前窗有效点中投影落在画布内的点数">视口内 <strong id="render-count">0</strong> 点</span>
+  </div>
+  <div class="scan-bar">
+    <div class="scan-buttons" role="group" aria-label="雷达扫描测试">
+      <button id="roi-toggle" type="button" aria-pressed="false" title="打开时全周输出；关闭时恢复雷达裁切。保持当前工作状态。">ROI 解锁<span id="roi-switch-state">—</span></button>
+      <button id="target-toggle" type="button" title="在目标状态 1 和 2 之间切换，保持当前 ROI">切换工作状态 1／2</button>
+    </div>
+    <div class="scan-readout">
+      <span id="scan-status" role="status">读取雷达状态…</span>
+      <span title="根据点包头识别的输出节拍。裁切后仍可能使用全周节拍。">点包时长 <strong id="point-period">—</strong></span>
+      <span title="最近约 2 秒的三轴加速度频带 RMS。固定雷达后比较。">28–31 Hz 振动 <strong id="vibration">—</strong> m/s²</span>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="viewport"><canvas id="cloud" aria-label="来自 T100 雷达的实时三维点云"></canvas><div id="empty">等待 UDP 60001 点云</div></div>
+  <aside>
+    <section class="pose-card" aria-labelledby="pose-title">
+      <h2 id="pose-title">MID-360 实时姿态与视野</h2>
+      <p id="blind-status">等待实机扫描状态</p>
+      <canvas id="live-fov" aria-label="与点云联动的雷达姿态和立体视野"></canvas>
+      <p id="pose-data">等待 IMU 姿态</p>
+    </section>
+    <section class="range-card" aria-labelledby="range-title">
+      <h2 id="range-title">实测回波 · 最近 3 秒</h2>
+      <canvas id="coverage" aria-label="水平回波距离与方位覆盖图"></canvas>
+      <canvas id="elevation" aria-label="俯仰角范围与普通 MID-360 对照图"></canvas>
+      <p id="range-text">等待回波</p>
+    </section>
+    <section class="imu-card" aria-labelledby="imu-title">
+      <h2 id="imu-title">IMU · 雷达坐标 XYZ</h2>
+      <p id="imu-status">等待 IMU</p>
+      <p id="imu-data"></p>
+      <p id="imu-bias"></p>
+    </section>
+  </aside>
+</main>
+<footer>
+  <div class="window-tools" role="group" aria-label="点云累积">
+    <label>点云模式
+      <select id="point-window">
+        <option value="live">实时</option>
+        <option value="frame">单帧扫角 −7° 至 +52°</option>
+        <option value="accumulate">累积</option>
+      </select>
+    </label>
+    <label>累积时长 <input id="accumulation-seconds" type="number" min="0.1" max="5" step="0.1" value="0.5" disabled> s</label>
+  </div>
+  <span id="window-label">实时 · 最近 40 ms</span>
+  <span id="packet-age" title="最近点云 UDP 包到达本机后的时间">最近包 —</span>
+  <div class="view-tools" role="group" aria-label="点云显示选项">
+    <button id="orbit" type="button">三维</button>
+    <button id="top" type="button">俯视</button>
+    <label><input id="show-blind" type="checkbox" checked> 叠加方向</label>
+    <label title="静置或缓慢运动时估计重力方向"><input id="level" type="checkbox" checked> 重力调平</label>
+    <label title="由扣除零偏后的陀螺角速度估计相对旋转，长期仍可能漂移"><input id="relative-yaw" type="checkbox"> 相对航向</label>
+    <button id="zero-yaw" type="button" disabled>设航向零点</button>
+    <button id="calibrate-gyro" type="button" aria-haspopup="dialog">标定陀螺零偏</button>
+  </div>
+  <span id="scale"></span>
+</footer>
+<div id="gyro-toast" role="status" aria-live="polite" hidden></div>
+<dialog id="gyro-dialog" aria-labelledby="gyro-title">
+  <div class="gyro-heading">
+    <div><h2 id="gyro-title">陀螺零偏标定</h2><p>固定雷达，采集期间保持静止和同一工作模式。</p></div>
+    <form method="dialog"><button id="close-gyro" type="submit">关闭</button></form>
+  </div>
+  <div>
+    <div class="gyro-progress-label"><span id="gyro-state">等待采集</span><span id="gyro-count">0 样本</span></div>
+    <progress id="gyro-progress" max="1" value="0" aria-label="标定采集进度"></progress>
+  </div>
+  <div class="gyro-axes" aria-label="三轴角速度与零偏">
+    <div class="gyro-axis"><header>X · °/s</header><output id="gyro-x">—</output><small id="gyro-x-note">实时角速度</small></div>
+    <div class="gyro-axis"><header>Y · °/s</header><output id="gyro-y">—</output><small id="gyro-y-note">实时角速度</small></div>
+    <div class="gyro-axis"><header>Z · °/s</header><output id="gyro-z">—</output><small id="gyro-z-note">实时角速度</small></div>
+  </div>
+  <div class="gyro-plot">
+    <div class="gyro-plot-tabs" role="group" aria-label="标定图表"><button id="gyro-trace" type="button" aria-pressed="true">角速度</button><button id="gyro-allan" type="button" aria-pressed="false" disabled>Allan 偏差</button></div>
+    <canvas id="gyro-chart" aria-label="三轴标定曲线"></canvas>
+  </div>
+  <div>
+    <div class="gyro-actions">
+      <div><label for="gyro-duration">采集时长</label><select id="gyro-duration"><option value="4">4 秒 · 快速</option><option value="60">60 秒 · 稳态</option><option value="300">5 分钟 · 噪声</option></select><button id="start-gyro" type="button" disabled>开始采集</button></div>
+      <button id="apply-gyro" type="button" hidden>确认应用到网页</button>
+    </div>
+    <p id="gyro-hint">采集结束后可预览结果，再确认应用到当前网页。</p>
+  </div>
+</dialog>
+<dialog id="device-tools" aria-labelledby="device-tools-title">
+  <div class="tools-head">
+    <h2 id="device-tools-title">设备工具</h2>
+    <form method="dialog"><button type="submit">关闭</button></form>
+  </div>
+  <nav class="tool-tabs" aria-label="设备工具页面">
+    <button type="button" data-tool="roi-panel" aria-pressed="true">ROI 扇区</button>
+    <button type="button" data-tool="stream-panel" aria-pressed="false">推流设置</button>
+    <button type="button" data-tool="diagnostics-panel" aria-pressed="false">诊断与录包</button>
+  </nav>
+  <section id="roi-panel" class="tool-panel">
+    <p id="roi-window-text">等待读回当前扇区</p>
+    <form id="roi-form">
+      <div class="tool-fields">
+        <label>起始方位 °<input name="start" type="number" min="0" max="359" value="246" required></label>
+        <label>终止方位 °<input name="stop" type="number" min="0" max="360" value="159" required></label>
+        <label>最低俯仰 °<input name="low" type="number" min="-7" max="51" value="-7" required></label>
+        <label>最高俯仰 °<input name="high" type="number" min="-6" max="52" value="52" required></label>
+      </div>
+      <div class="tool-actions">
+        <button type="submit" data-control>应用扇区</button>
+        <button id="boot-roi" type="button" data-control>恢复原厂扇区</button>
+      </div>
+    </form>
+    <p>方位 0° 对着雷达前方 X+，角度朝 Y+ 增加。起始大于终止时，扇区跨过 0°。</p>
+  </section>
+  <section id="stream-panel" class="tool-panel" hidden>
+    <div class="tool-actions">
+      <button id="sampling-on" type="button" data-control>打开采样使能</button>
+      <button id="sampling-off" type="button" data-control>关闭采样使能</button>
+      <button id="local-stream" type="button" data-control>恢复本机点云和 IMU</button>
+      <button id="device-reboot" type="button" data-control>重启雷达</button>
+    </div>
+    <p>修改目的地址会改变推流方向。“恢复本机点云和 IMU”会重新指向本机 UDP 60001 和 60003。</p>
+    <form id="destination-form">
+      <div class="tool-fields">
+        <label>通道<select name="channel"><option value="pcl">点云</option><option value="imu">IMU</option><option value="msg">状态</option></select></label>
+        <label>目的 IPv4<input name="host" inputmode="decimal" size="14" required></label>
+        <label>端口<input name="port" type="number" min="1" max="65535" required></label>
+      </div>
+      <div class="tool-actions"><button type="submit" data-control>应用目的地址</button></div>
+    </form>
+  </section>
+  <section id="diagnostics-panel" class="tool-panel" hidden>
+    <div class="tool-actions">
+      <button id="read-parameters" type="button">读取设备参数</button>
+      <button id="export-diagnostics" type="button">保存诊断 JSON</button>
+    </div>
+    <form id="record-form" class="tool-actions tool-fields">
+      <label>录制时长（秒）<input name="seconds" type="number" min="3" max="30" value="6" required></label>
+      <button id="start-recording" type="submit">点云与 IMU 录包</button>
+    </form>
+    <p id="record-status" role="status"></p>
+    <pre id="diagnostic-output" hidden></pre>
+  </section>
+  <p id="tool-note" role="status"></p>
+</dialog>
+<dialog id="fov-guide" aria-labelledby="fov-title">
+  <div class="guide-head">
+    <h2 id="fov-title">MID-360 / T100 视野示意</h2>
+    <form method="dialog"><button type="submit">关闭</button></form>
+  </div>
+  <p>把同一片 59° 的竖直扇面绕雷达扫过去。左图按这台 T100 的固定台架录包画出开机缺口，右图扫完整一圈。</p>
+  <div class="fov-comparison">
+    <figure class="fov-card">
+      <figcaption>这台 T100 开机受限 · 水平实测<strong>约 273° × 59°</strong></figcaption>
+      <canvas id="limited-fov" aria-label="立体及俯视图，约273度有回波，后方约87度缺口"></canvas>
+    </figure>
+    <figure class="fov-card">
+      <figcaption>全周扫描 · 普通 MID-360 角度参考<strong>360° × 59°</strong></figcaption>
+      <canvas id="full-fov" aria-label="立体及俯视图，垂直59度的扇面覆盖水平完整360度"></canvas>
+    </figure>
+  </div>
+  <div class="fov-section">
+    <canvas id="fov-section" aria-label="从水平下方7度到上方52度，俯仰跨度59度"></canvas>
+    <p>两图的俯仰都采用普通 MID-360 标称范围，从水平线下方 <b>7°</b> 到上方 <b>52°</b>。开机图的 87° 缺口在两段原始录包中都出现在 159° 至 246°。半径只表示方向。</p>
+  </div>
+  <p><a href="https://www.livoxtech.com/cn/mid-360/specs" target="_blank" rel="noopener noreferrer">Livox 官方视场参数</a> · <a href="https://github.com/AkiyamaYukina/mid360_agras_t100_lidar_driver#解锁-360-全周" target="_blank" rel="noopener noreferrer">T100 原作者实测</a></p>
+</dialog>
+<script>
+  const el = id => document.getElementById(id);
+  const canvas = el('cloud');
+  const ctx = canvas.getContext('2d');
+  const number = new Intl.NumberFormat('zh-CN');
+  const decimal = new Intl.NumberFormat('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const emptyPoints = new Float32Array(0);
+  const palette = Array.from({length: 48}, (_, i) => `hsl(${183 + 65 * i / 47}, 92%, ${73 - 15 * i / 47}%)`);
+  const textDecoder = new TextDecoder();
+  let points = emptyPoints, ratesFrom, yaw = -0.7, pitch = 0.57, span = 12, fitted = false;
+  let windowMode = 'live', windowGeneration = 0, accumulationWindow = 500, lastFrame = null, framePoints = emptyPoints;
+  let dragging = null;
+  let upVector = null;
+  let orientationEpoch = null;
+  let sensorHeading = null;
+  let headingReference = null;
+  let headingCarry = null;
+  let gyroCalibrated = false;
+  let gyroCandidate = null;
+  let gyroRequest = false;
+  let gyroNotice = '';
+  let gyroPlot = 'trace', gyroDetails = null, gyroDetailBusy = false;
+  let previousGyroState = null, gyroToastTimer;
+  let scanBusy = false;
+  let configuredRoi = null;
+  let targetState = null;
+  let scanProfile = null;
+  let pointEpoch = null;
+  let reboot = null;
+  let scanNotice = '';
+  let configuredWindows = [];
+  const bins = 72;
+  const coverageBuckets = new Map();
+  let lastSideUpdate = 0;
+
+  function levelMatrix() {
+    if (!el('level').checked || !upVector) return null;
+    const n = Math.hypot(...upVector);
+    const [x, y, z] = upVector.map(v => v / n);
+    const k = 1 / (1 + z);
+    const m = z < -0.99999 ? [1, 0, 0, 0, -1, 0, 0, 0, -1] :
+      [1 - x*x*k, -x*y*k, -x, -x*y*k, 1 - y*y*k, -y, x, y, z];
+    const angle = relativeHeading();
+    if (angle === null) return m;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return [c*m[0]-s*m[3], c*m[1]-s*m[4], c*m[2]-s*m[5],
+      s*m[0]+c*m[3], s*m[1]+c*m[4], s*m[2]+c*m[5], m[6], m[7], m[8]];
+  }
+
+  function relativeHeading() {
+    if (!el('relative-yaw').checked || sensorHeading === null || headingReference === null) return null;
+    const angle = sensorHeading - headingReference;
+    return Math.atan2(Math.sin(angle), Math.cos(angle));
+  }
+
+  function showHeading() {
+    const enabled = el('relative-yaw').checked;
+    el('zero-yaw').disabled = !enabled || sensorHeading === null;
+  }
+
+  function showGyroCalibration(calibration, imu) {
+    const button = el('calibrate-gyro');
+    const fresh = imu?.age_ms != null && imu.age_ms < 500;
+    const state = calibration?.state;
+    gyroCandidate = calibration?.candidate_id ?? null;
+    if (state === 'collecting') button.textContent = '标定中 · ' + Math.ceil(calibration.remaining_s) + ' s';
+    else if (state === 'analyzing') button.textContent = '正在分析';
+    else if (state === 'pending') button.textContent = '标定完成 · 查看';
+    else button.textContent = '标定陀螺零偏';
+    if (state !== previousGyroState) {
+      if (state === 'pending') gyroToast('陀螺标定完成，可打开查看并应用。');
+      if (state === 'motion') gyroToast('静止样本不足，请固定雷达后重新采集。');
+      if (state === 'interrupted' && previousGyroState) gyroToast('标定采集中断。');
+      previousGyroState = state;
+    }
+    const values = calibration?.bias_deg_s?.map(v => v.toFixed(3)).join(' / ');
+    const corrected = imu?.gyro_corrected_deg_s?.map(v => v.toFixed(2)).join(' / ');
+    const source = calibration?.bias_source === 'default' ? '载入的网页补偿' : '当前网页补偿';
+    const active = values === undefined ? '网页额外补偿关闭' : source + ' ' + values + ' °/s';
+    el('imu-bias').textContent = fresh ? active + (corrected ? ' · 校正后 ' + corrected + ' °/s' : '') : '';
+  }
+
+  function gyroToast(message) {
+    const toast = el('gyro-toast');
+    clearTimeout(gyroToastTimer);
+    toast.textContent = message;
+    toast.hidden = false;
+    gyroToastTimer = setTimeout(() => { toast.hidden = true; }, 6500);
+  }
+
+  function drawGyroChart(state) {
+    const graph = el('gyro-chart'), plot = graph.getContext('2d');
+    const width = graph.clientWidth, height = graph.clientHeight;
+    if (!width || !height) return;
+    const scale = Math.min(2, devicePixelRatio || 1);
+    const pixelWidth = Math.round(width * scale), pixelHeight = Math.round(height * scale);
+    if (graph.width !== pixelWidth || graph.height !== pixelHeight) {
+      graph.width = pixelWidth;
+      graph.height = pixelHeight;
+    }
+    plot.setTransform(scale, 0, 0, scale, 0, 0);
+    plot.clearRect(0, 0, width, height);
+    const allan = gyroPlot === 'allan';
+    const rows = allan ? (state.report?.allan ?? []).map(row => [Math.log10(row.tau_s), ...row.sigma_deg_s.map(v => v > 0 ? Math.log10(v) : null)]) : state.trace_deg_s;
+    const values = rows.flatMap(row => row.slice(1).filter(Number.isFinite));
+    plot.font = '10px system-ui';
+    plot.fillStyle = '#91afc3';
+    if (!values.length) {
+      plot.textAlign = 'center';
+      plot.fillText('开始采集后显示曲线', width / 2, height / 2);
+      return;
+    }
+    const low = Math.min(...values), high = Math.max(...values);
+    const step = Math.max(allan ? .1 : .025, (high - low) / 18);
+    const minY = low - step, maxY = high + step;
+    const minX = allan ? rows[0][0] : 0;
+    const maxX = allan ? Math.max(minX + .1, rows.at(-1)[0]) : Math.max(state.duration_s / 8, state.elapsed_s);
+    const left = 52, right = width - 12, top = 10, bottom = height - 18;
+    const x = v => left + (right - left) * (v - minX) / (maxX - minX);
+    const y = v => bottom - (bottom - top) * (v - minY) / (maxY - minY);
+    const colors = ['#64d9f6', '#7fe0ab', '#ffc583'];
+    plot.strokeStyle = '#233b4b';
+    plot.lineWidth = 1;
+    for (let index = 0; index < 4; index++) {
+      const v = minY + index * (maxY - minY) / 3;
+      const at = y(v);
+      plot.beginPath(); plot.moveTo(left, at); plot.lineTo(right, at); plot.stroke();
+      plot.textAlign = 'right';
+      plot.fillText(allan ? (10 ** v).toExponential(1) : v.toFixed(2), left - 6, at + 3);
+    }
+    for (let index = 0; index < 4; index++) {
+      const v = minX + index * (maxX - minX) / 3;
+      const at = x(v);
+      plot.textAlign = index === 3 ? 'right' : 'center';
+      plot.fillText((allan ? Number((10 ** v).toPrecision(2)) : Number(v.toFixed(1))) + ' s', at, height - 3);
+    }
+    for (let axis = 1; axis <= 3; axis++) {
+      plot.strokeStyle = colors[axis - 1];
+      plot.lineWidth = 1.5;
+      plot.beginPath();
+      let started = false;
+      for (const row of rows) {
+        if (!Number.isFinite(row[axis])) { started = false; continue; }
+        if (started) plot.lineTo(x(row[0]), y(row[axis]));
+        else plot.moveTo(x(row[0]), y(row[axis]));
+        started = true;
+      }
+      plot.stroke();
+    }
+  }
+
+  function renderGyroDialog(details) {
+    const state = details.calibration, imu = details.imu, report = state.report;
+    const busy = state.state === 'collecting' || state.state === 'analyzing';
+    const labels = {collecting: '采集中 · 剩余 ' + Math.ceil(state.remaining_s) + ' s', analyzing: '分析静止段和噪声',
+      pending: '标定完成 · 等待确认', motion: '有效静止段不足', interrupted: '采集已中断'};
+    el('gyro-state').textContent = labels[state.state] ?? (report?.bias_deg_s ? '标定完成 · 已应用' : '等待采集');
+    el('gyro-count').textContent = number.format(state.samples) + ' 样本' + (report?.accepted_samples != null ? ' · 有效 ' + number.format(report.accepted_samples) : '');
+    el('gyro-progress').value = state.elapsed_s / state.duration_s;
+    el('close-gyro').textContent = busy ? '后台运行' : '关闭';
+    el('gyro-duration').disabled = busy;
+    el('start-gyro').disabled = busy || gyroRequest || !imu;
+    el('apply-gyro').hidden = state.candidate_id == null;
+    el('apply-gyro').disabled = gyroRequest;
+    gyroCandidate = state.candidate_id;
+    const showBias = report?.bias_deg_s ?? null;
+    ['x', 'y', 'z'].forEach((axis, i) => {
+      const current = (showBias ?? imu?.gyro_deg_s)?.[i];
+      const arw = report?.arw?.[i]?.deg_sqrt_h;
+      el('gyro-' + axis).textContent = current == null ? '—' : current.toFixed(3);
+      el('gyro-' + axis + '-note').textContent = showBias ? (arw == null ? '静止零偏' : 'ARW ' + arw.toFixed(2) + ' °/√h') : '实时角速度';
+    });
+    el('gyro-allan').disabled = !report?.allan?.length;
+    if (el('gyro-allan').disabled) gyroPlot = 'trace';
+    el('gyro-allan').setAttribute('aria-pressed', gyroPlot === 'allan');
+    el('gyro-trace').setAttribute('aria-pressed', gyroPlot === 'trace');
+    el('gyro-hint').textContent = gyroNotice || (!imu && !showBias ? '等待新的 IMU 数据。' : busy ? '可关闭弹窗，后台继续采集。' :
+      state.candidate_id ? '确认后把本次零偏用于当前网页。' : '采集结束后可预览结果，再确认应用到当前网页。');
+    drawGyroChart(state);
+  }
+
+  async function refreshGyroDialog() {
+    if (!el('gyro-dialog').open || gyroDetailBusy) return;
+    gyroDetailBusy = true;
+    try {
+      const response = await fetch('/api/imu/calibration', {cache: 'no-store'});
+      if (!response.ok) throw new Error('标定状态读取失败');
+      gyroDetails = await response.json();
+      if (el('gyro-dialog').open) renderGyroDialog(gyroDetails);
+    } catch (error) {
+      el('gyro-hint').textContent = error.message;
+      el('start-gyro').disabled = true;
+    } finally { gyroDetailBusy = false; }
+  }
+
+  async function gyroAction(path, data) {
+    if (gyroRequest) return;
+    gyroRequest = true;
+    gyroNotice = '';
+    el('start-gyro').disabled = true;
+    el('apply-gyro').disabled = true;
+    try {
+      await requestJson(path, data);
+      if (path.endsWith('/apply-calibration')) gyroToast('标定已应用到当前网页。');
+    } catch (error) {
+      gyroNotice = error.message;
+    } finally {
+      gyroRequest = false;
+      refreshGyroDialog();
+    }
+  }
+
+  const gapStart = 159, gapEnd = 246, gapCenter = (gapStart + gapEnd) / 2;
+  const measuredGapStart = 160;
+  const radians = degrees => degrees * Math.PI / 180;
+  const blindColor = '#ffb575', frontColor = '#84f0b9';
+  const poseCanvas = el('live-fov');
+
+  function displayedMode() {
+    if (configuredRoi > 0 && configuredWindows.some(([start, stop, low, high]) => start !== 0 || stop !== 0 || low !== -7 || high !== 52)) {
+      return 'custom';
+    }
+    return configuredRoi > 0 ? 'boot' : scanProfile;
+  }
+
+  function direction(azimuth, elevation = 0, distance = 1) {
+    const a = radians(azimuth), b = radians(elevation);
+    return [distance*Math.cos(b)*Math.cos(a), distance*Math.cos(b)*Math.sin(a), distance*Math.sin(b)];
+  }
+
+  function transformVector(matrix, vector) {
+    if (!matrix) return vector;
+    const [x, y, z] = vector;
+    return [matrix[0]*x+matrix[1]*y+matrix[2]*z, matrix[3]*x+matrix[4]*y+matrix[5]*z,
+      matrix[6]*x+matrix[7]*y+matrix[8]*z];
+  }
+
+  function trace(c, positions, close = false) {
+    c.beginPath();
+    positions.forEach(([x, y], index) => index ? c.lineTo(x, y) : c.moveTo(x, y));
+    if (close) c.closePath();
+  }
+
+  function arrow(c, origin, endpoint, color, label) {
+    const [ox, oy] = origin, [x, y] = endpoint;
+    const length = Math.hypot(x-ox, y-oy);
+    if (length < 6) return;
+    const dx = (x-ox) / length, dy = (y-oy) / length;
+    c.lineWidth = 2;
+    c.strokeStyle = color;
+    c.fillStyle = color;
+    trace(c, [origin, endpoint]); c.stroke();
+    trace(c, [endpoint, [x-8*dx-4*dy, y-8*dy+4*dx], [x-8*dx+4*dy, y-8*dy-4*dx]], true); c.fill();
+    c.font = 'bold 12px system-ui';
+    c.textAlign = 'center';
+    const tx = x + dx*18, ty = y + dy*15 + 4;
+    c.strokeStyle = '#0a1119'; c.lineWidth = 4;
+    c.strokeText(label, tx, ty); c.fillText(label, tx, ty);
+    c.lineWidth = 1;
+  }
+
+  function angleSamples(start, end) {
+    const count = Math.ceil((end-start)/6);
+    return Array.from({length: count + 1}, (_, i) => start + i*(end-start)/count);
+  }
+
+  const blindAngles = angleSamples(gapStart, gapEnd);
+  const allAngles = angleSamples(0, 360);
+  const scannedAngles = angleSamples(gapEnd, gapStart+360);
+  const originVector = [0, 0, 0];
+
+  function paintPose(matrix, cy, sy, cp, sp) {
+    const width = poseCanvas.clientWidth, height = poseCanvas.clientHeight;
+    if (!width || !height) return;
+    const dpr = Math.min(devicePixelRatio, 2);
+    if (poseCanvas.width !== Math.round(width*dpr) || poseCanvas.height !== Math.round(height*dpr)) {
+      poseCanvas.width = Math.round(width*dpr); poseCanvas.height = Math.round(height*dpr);
+    }
+    const c = poseCanvas.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, width, height);
+    const scale = Math.min(width, height)*0.37;
+    function project(vector) {
+      const [x,y,z] = transformVector(matrix, vector);
+      const axis = x*sy + y*cy;
+      return [width/2 + (x*cy-y*sy)*scale, height/2 - (axis*sp+z*cp)*scale, -axis*cp+z*sp];
+    }
+    const origin = project(originVector);
+    const mode = displayedMode();
+    trace(c, allAngles.map(a => project(direction(a))));
+    c.strokeStyle = '#365263'; c.setLineDash([3,4]); c.stroke(); c.setLineDash([]);
+
+    const patches = [];
+    const addPatch = (vertices, fill, edge) => {
+      const projected = vertices.map(project);
+      patches.push({projected, fill, edge, depth: projected.reduce((a, p) => a+p[2], 0)/vertices.length});
+    };
+    const volumes = mode === 'full' ? [[allAngles, -7, 52]] : mode === 'boot' ? [[scannedAngles, -7, 52]] :
+      mode === 'custom' ? configuredWindows.filter(([start, stop]) => stop > start)
+        .map(([start, stop, low, high]) => [angleSamples(start, stop), low, high]) : [];
+    for (const [angles, low, high] of volumes) {
+      for (let i = 1; i < angles.length; i++) {
+        const a = angles[i-1], b = angles[i];
+        addPatch([direction(a,low), direction(b,low), direction(b,high), direction(a,high)], '#48b8d12a', '#4dc7e14d');
+      }
+    }
+    if (mode === 'boot') {
+      for (let i = 1; i < blindAngles.length; i++) {
+        const a = blindAngles[i-1], b = blindAngles[i];
+        addPatch([originVector, direction(a), direction(b)], '#ffad5b56', '#f0a96333');
+      }
+      for (const a of [gapStart, gapEnd]) {
+        addPatch([originVector, direction(a,-7), direction(a,52)], '#ffad5b29', '#ffad5bad');
+      }
+    }
+    const box = [[-.14,-.14,-.11],[.14,-.14,-.11],[.14,.14,-.11],[-.14,.14,-.11],
+      [-.14,-.14,.11],[.14,-.14,.11],[.14,.14,.11],[-.14,.14,.11]];
+    const faces = [[0,1,2,3],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7],[4,5,6,7]];
+    faces.forEach((indices, i) => addPatch(indices.map(index => box[index]),
+      i === 5 ? '#315769' : i === 2 ? '#315e52' : '#203849', '#95b5c3'));
+    patches.sort((a,b) => a.depth-b.depth);
+    for (const patch of patches) {
+      trace(c, patch.projected, true);
+      c.fillStyle = patch.fill; c.fill(); c.strokeStyle = patch.edge; c.stroke();
+    }
+    arrow(c, origin, project(direction(0,0,.90)), frontColor, '前 X+');
+    arrow(c, origin, project([0,0,.58]), '#9dbcf5', 'Z+');
+    if (mode === 'boot') arrow(c, origin, project(direction(gapCenter,0,.91)), blindColor, '盲区');
+  }
+
+  function showPoseStatus() {
+    const mode = displayedMode();
+    const label = el('blind-status');
+    label.dataset.mode = mode ?? 'unknown';
+    label.textContent = mode === 'boot' ? '开机受限 · 盲区 159°–246° · 中心 202.5°' :
+      mode === 'full' ? '全周扫描 · 无开机方位盲区' : mode === 'custom' ?
+        '自定义 ROI · 青色为设定视野，下方显示实测回波' : '等待识别实机扫描范围';
+    if (!upVector) {
+      el('pose-data').textContent = '等待 IMU · 当前用雷达坐标';
+      return;
+    }
+    const [x,y,z] = upVector;
+    const roll = Math.atan2(y,z)*180/Math.PI;
+    const tilt = Math.atan2(-x,Math.hypot(y,z))*180/Math.PI;
+    const heading = relativeHeading();
+    const yawStatus = heading !== null ? `相对 Yaw ${(heading*180/Math.PI).toFixed(1)}°` :
+      !el('relative-yaw').checked ? '相对航向关闭' : gyroCalibrated ? '相对航向待更新' : '相对航向待标定';
+    el('pose-data').textContent = `横滚 ${roll.toFixed(1)}° · 俯仰 ${tilt.toFixed(1)}° · ${yawStatus}`;
+  }
+
+  function draw() {
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const pixelRatio = Math.min(devicePixelRatio, 2);
+    if (canvas.width !== Math.round(width * pixelRatio) || canvas.height !== Math.round(height * pixelRatio)) {
+      canvas.width = Math.round(width * pixelRatio);
+      canvas.height = Math.round(height * pixelRatio);
+    }
+    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    ctx.fillStyle = '#0a1119';
+    ctx.fillRect(0, 0, width, height);
+    const zoom = Math.min(width, height) / span;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    function project(x, y, z) {
+      return [width / 2 + (x * cy - y * sy) * zoom,
+        height / 2 - ((x * sy + y * cy) * sp + z * cp) * zoom];
+    }
+    function line(a, b, color) {
+      const p = project(...a), q = project(...b);
+      ctx.strokeStyle = color;
+      ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(...q); ctx.stroke();
+    }
+    const step = span > 28 ? 5 : span > 12 ? 2 : span > 4 ? 1 : 0.5;
+    const extent = Math.ceil(span / step) * step;
+    for (let i = -extent; i <= extent; i += step) {
+      line([i, -extent, 0], [i, extent, 0], '#182b39');
+      line([-extent, i, 0], [extent, i, 0], '#182b39');
+    }
+    line([0, 0, 0], [step, 0, 0], '#fa8880');
+    line([0, 0, 0], [0, step, 0], '#86ebae');
+    line([0, 0, 0], [0, 0, step], '#8abaff');
+    const m = levelMatrix();
+    const overlay = el('show-blind').checked;
+    const mode = displayedMode();
+    const radius = Math.min(4, span * .32);
+    const pointOnCloud = (a, distance = radius) => project(...transformVector(m, direction(a, 0, distance)));
+    const center = project(0,0,0);
+    if (overlay && mode === 'boot') {
+      trace(ctx, [center, ...blindAngles.map(a => pointOnCloud(a))], true);
+      ctx.fillStyle = '#ffab5533'; ctx.fill(); ctx.strokeStyle = '#ec9d6099'; ctx.stroke();
+    }
+    let visible = 0;
+    for (let i = 0; i < points.length; i += 3) {
+      const px = points[i], py = points[i+1], pz = points[i+2];
+      const x = m ? m[0]*px + m[1]*py + m[2]*pz : px;
+      const y = m ? m[3]*px + m[4]*py + m[5]*pz : py;
+      const z = m ? m[6]*px + m[7]*py + m[8]*pz : pz;
+      const u = width / 2 + (x * cy - y * sy) * zoom;
+      const v = height / 2 - ((x * sy + y * cy) * sp + z * cp) * zoom;
+      if (u < 0 || u >= width || v < 0 || v >= height) continue;
+      const colorIndex = Math.min(47, Math.floor(47 * Math.sqrt(px*px + py*py + pz*pz) / (span * 0.65)));
+      ctx.fillStyle = palette[colorIndex];
+      ctx.fillRect(u, v, 1.7, 1.7);
+      visible++;
+    }
+    if (overlay && mode) {
+      arrow(ctx, center, pointOnCloud(0, radius*.7), frontColor, '雷达前方');
+      if (mode === 'boot') arrow(ctx, center, pointOnCloud(gapCenter), blindColor, '盲区方向');
+    }
+    paintPose(m, cy, sy, cp, sp);
+    el('render-count').textContent = number.format(visible);
+    el('scale').textContent = `网格间距 ${step} m`;
+  }
+
+  function collectCoverage(now) {
+    const slice = Math.floor(now / 500);
+    const bucket = coverageBuckets.get(slice) || {
+      radii: new Float32Array(bins), gapReturns: new Uint8Array(gapEnd - measuredGapStart),
+      min: Infinity, max: -Infinity, nearest: Infinity, farthest: 0,
+    };
+    for (let i = 0; i < points.length; i += 3) {
+      const x = points[i], y = points[i+1], z = points[i+2];
+      const yawDeg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+      const index = Math.floor(yawDeg / 5);
+      if (yawDeg >= measuredGapStart && yawDeg < gapEnd) bucket.gapReturns[Math.floor(yawDeg) - measuredGapStart] = 1;
+      const horizontal = Math.hypot(x, y);
+      const distance = Math.hypot(horizontal, z);
+      const elevation = Math.atan2(z, horizontal) * 180 / Math.PI;
+      bucket.radii[index] = Math.max(bucket.radii[index], distance);
+      bucket.min = Math.min(bucket.min, elevation);
+      bucket.max = Math.max(bucket.max, elevation);
+      bucket.nearest = Math.min(bucket.nearest, distance);
+      bucket.farthest = Math.max(bucket.farthest, distance);
+    }
+    coverageBuckets.set(slice, bucket);
+    for (const key of coverageBuckets.keys()) if (key <= slice - 6) coverageBuckets.delete(key);
+  }
+
+  function drawCoverage() {
+    const chart = el('coverage');
+    const width = chart.clientWidth, height = chart.clientHeight;
+    if (!width || !height) return;
+    const dpr = Math.min(devicePixelRatio, 2);
+    if (chart.width !== Math.round(width*dpr) || chart.height !== Math.round(height*dpr)) {
+      chart.width = Math.round(width*dpr); chart.height = Math.round(height*dpr);
+    }
+    const c = chart.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, width, height);
+    const radii = new Float32Array(bins);
+    const gapReturns = new Uint8Array(gapEnd - measuredGapStart);
+    let lo = Infinity, hi = -Infinity, nearest = Infinity, farthest = 0;
+    for (const b of coverageBuckets.values()) {
+      b.radii.forEach((value, i) => { radii[i] = Math.max(radii[i], value); });
+      b.gapReturns.forEach((value, i) => { gapReturns[i] |= value; });
+      lo = Math.min(lo, b.min); hi = Math.max(hi, b.max);
+      nearest = Math.min(nearest, b.nearest); farthest = Math.max(farthest, b.farthest);
+    }
+    const middleX = width / 2, middleY = height / 2;
+    const radius = Math.max(2, Math.min(width, height) / 2 - 19);
+    const scale = Math.max(1, Math.ceil(farthest));
+    c.strokeStyle = '#385569';
+    for (const fraction of [0.33, 0.67, 1]) {
+      c.beginPath(); c.arc(middleX, middleY, radius * fraction, 0, 2*Math.PI); c.stroke();
+    }
+    if (displayedMode() === 'boot') {
+      c.strokeStyle = blindColor; c.lineWidth = 4;
+      c.beginPath(); c.arc(middleX, middleY, radius+5, -Math.PI/2-radians(gapStart), -Math.PI/2-radians(gapEnd), true); c.stroke();
+      c.lineWidth = 1;
+    }
+    c.fillStyle = '#46bcd9';
+    let occupied = 0;
+    radii.forEach((value, i) => {
+      if (!value) return;
+      occupied++;
+      const angle = -Math.PI / 2 - (i + 0.5) * 2*Math.PI / bins;
+      c.beginPath(); c.moveTo(middleX, middleY);
+      c.arc(middleX, middleY, radius * value / scale, angle - 0.036, angle + 0.036);
+      c.fill();
+    });
+    c.fillStyle = '#a8bece'; c.font = '12px system-ui'; c.textAlign = 'center';
+    c.fillText('前 0°', middleX, 14);
+    c.fillText('后 180°', middleX, height - 3);
+    c.fillText('左', middleX-radius-11, middleY+4);
+    c.fillText('右', middleX+radius+11, middleY+4);
+    c.fillText(`${scale} m`, middleX+radius*0.65, middleY-radius*0.57);
+    drawElevation(lo, hi);
+    const gapOccupied = gapReturns.reduce((sum, value) => sum + value, 0);
+    el('range-text').textContent = occupied ?
+      `原盲区 ${gapOccupied}/${gapReturns.length} 格 · ${nearest.toFixed(1)}–${farthest.toFixed(1)} m · 俯仰 ${lo.toFixed(1)}° 至 ${hi.toFixed(1)}°` : '等待回波';
+    el('range-text').title = occupied ? `原盲区为 160° 至 246°，每格 1°。全周有回波 ${occupied}/${bins} 格，每格 5°。` : '';
+  }
+
+  function drawElevation(lo, hi) {
+    const chart = el('elevation');
+    const width = chart.clientWidth, height = chart.clientHeight;
+    if (!width || !height) return;
+    const dpr = Math.min(devicePixelRatio, 2);
+    if (chart.width !== Math.round(width*dpr) || chart.height !== Math.round(height*dpr)) {
+      chart.width = Math.round(width*dpr); chart.height = Math.round(height*dpr);
+    }
+    const c = chart.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, width, height);
+    const x = deg => 19 + (deg + 90) / 180 * (width - 38);
+    const upper = Math.round(height * .37);
+    const lower = Math.round(height * .57);
+    c.font = '11px system-ui'; c.textAlign = 'center'; c.fillStyle = '#a8bece';
+    for (const deg of [-90, -45, 0, 45, 90]) {
+      c.fillText(`${deg}°`, x(deg), 10);
+      c.fillRect(x(deg), 13, 1, lower - 8);
+    }
+    c.fillStyle = '#72879a'; c.fillRect(x(-7), upper, x(52) - x(-7), 5);
+    c.fillStyle = '#46bcd9';
+    if (Number.isFinite(lo)) c.fillRect(x(lo), lower, Math.max(2, x(hi) - x(lo)), 5);
+    c.fillText('实测俯仰', width * 0.28, height - 1);
+    c.fillStyle = '#a8bece'; c.fillText('普通 MID-360', width * 0.72, height - 1);
+  }
+
+  function show(state, receivedPoints) {
+    const live = state.point_age_ms !== null && state.point_age_ms < 1100;
+    const previousPoints = points;
+    const sweep = state.sweep;
+    el('status').textContent = live ? '实机推流中' : state.point_packets ? '点云推流中断' : '等待实机数据';
+    el('status').classList.toggle('live', live);
+    el('source').textContent = state.source_ip;
+    if (live) points = receivedPoints;
+    el('empty').hidden = points.length > 0 || (live && state.frame_id === null);
+    el('empty').textContent = live ?
+      (windowMode === 'frame' ? (sweep ? '完整扫角内暂无有效回波' : '等待完整扫过 −7° 至 +52°') : '最近一帧暂无有效点') :
+      (state.point_packets ? '等待雷达恢复点云推流' : '等待 UDP 60001 点云');
+    if (windowMode === 'frame') {
+      const age = sweep?.age_ms > 800 ? ` · ${(sweep.age_ms / 1000).toFixed(1)} s 前` : '';
+      el('window-label').textContent = live && sweep ?
+        `实测 ${sweep.low_deg.toFixed(2)}° 至 +${sweep.high_deg.toFixed(2)}° · ${sweep.duration_ms.toFixed(1)} ms${age}` :
+        '等待完整扫角';
+    }
+    pointEpoch = state.point_epoch;
+    if (scanProfile !== state.scan_profile) {
+      scanProfile = state.scan_profile;
+      coverageBuckets.clear();
+      showPoseStatus();
+      showScanStatus();
+    }
+    if (reboot && scanProfile && pointEpoch !== reboot.pointEpoch && !scanBusy) {
+      reboot = null;
+      scanNotice = '';
+      if (el('device-tools').open) el('tool-note').textContent = '已确认雷达重启，点云已恢复。';
+      scanChange();
+    }
+    const now = performance.now();
+    upVector = state.imu?.up ?? null;
+    gyroCalibrated = state.gyro_calibration?.bias_deg_s != null;
+    const imuOrientation = gyroCalibrated ? state.imu?.orientation : null;
+    if (orientationEpoch !== state.imu?.orientation_epoch || (ratesFrom && state.uptime_s < ratesFrom.uptime_s)) {
+      headingCarry = relativeHeading() ?? headingCarry;
+      headingReference = null;
+      orientationEpoch = state.imu?.orientation_epoch;
+    }
+    // World-Z twist of the attitude, independent of the viewer orbit or a near-vertical forward axis.
+    sensorHeading = imuOrientation && Math.hypot(imuOrientation[0], imuOrientation[3]) > 0.005 ?
+      2 * Math.atan2(imuOrientation[3], imuOrientation[0]) : null;
+    if (el('relative-yaw').checked && headingReference === null && sensorHeading !== null) {
+      headingReference = sensorHeading - (headingCarry ?? 0);
+      headingCarry = null;
+    }
+    if (state.frame_id === null) {
+      collectCoverage(now);
+    } else if (previousPoints !== points) {
+      coverageBuckets.clear();
+      collectCoverage(now);
+    }
+    if (now - lastSideUpdate >= 240) {
+      drawCoverage();
+      const imu = state.imu;
+      const fresh = imu?.age_ms != null && imu.age_ms < 500;
+      el('imu-status').textContent = fresh ? `CRC32 通过 · 加速度模长 ${Math.hypot(...imu.acc_m_s2).toFixed(2)} m/s²` : '等待新的 IMU 数据';
+      el('imu-data').textContent = fresh ? `加速度 ${imu.acc_m_s2.map(v => v.toFixed(2)).join(' / ')} m/s² · 原始角速度 ${imu.gyro_deg_s.map(v => v.toFixed(1)).join(' / ')} °/s` : '';
+      showGyroCalibration(state.gyro_calibration, imu);
+      const vibration = scanBusy || reboot ? null : imu?.vibration_m_s2;
+      el('vibration').textContent = vibration == null ? '—' : vibration.toFixed(3);
+      showHeading();
+      showPoseStatus();
+      if (state.frame_id !== null && previousPoints === points) {
+        paintPose(levelMatrix(), Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch));
+      }
+      lastSideUpdate = now;
+    }
+    if (!fitted && points.length > 300) {
+      const stride = 3 * Math.ceil((points.length / 3) / 8192);
+      const ranges = [];
+      for (let i = 0; i < points.length; i += stride) ranges.push(Math.hypot(points[i], points[i+1], points[i+2]));
+      ranges.sort((a, b) => a - b);
+      span = Math.max(3, Math.min(90, ranges[Math.floor(ranges.length * 0.85)] * 2.25));
+      fitted = true;
+    }
+    el('window-count').textContent = number.format(points.length / 3);
+    el('valid-rate').textContent = number.format(state.valid_points_per_second);
+    el('packet-age').textContent = state.point_age_ms == null ? '最近包 —' : `最近包 ${state.point_age_ms} ms 前`;
+    if (!ratesFrom || state.uptime_s < ratesFrom.uptime_s) {
+      ratesFrom = state;
+      el('raw-total').textContent = number.format(state.raw_points);
+      el('valid-total').textContent = number.format(state.valid_points);
+    }
+    const elapsed = state.uptime_s - ratesFrom.uptime_s;
+    if (elapsed >= 0.8) {
+      const rate = key => (state[key] - ratesFrom[key]) / elapsed;
+      el('mbps').textContent = decimal.format(rate('bytes') * 8 / 1e6);
+      el('cloud-rate').textContent = number.format(Math.round(rate('point_packets')));
+      el('imu-rate').textContent = number.format(Math.round(rate('imu_packets')));
+      el('point-rate').textContent = number.format(Math.round(rate('raw_points')));
+      el('raw-total').textContent = number.format(state.raw_points);
+      el('valid-total').textContent = number.format(state.valid_points);
+      ratesFrom = state;
+    }
+    if (previousPoints !== points || state.frame_id === null) draw();
+  }
+
+  async function poll() {
+    const started = performance.now();
+    const generation = windowGeneration;
+    const mode = windowMode;
+    const query = new URLSearchParams({mode});
+    if (mode === 'accumulate') query.set('window_ms', accumulationWindow);
+    if (mode !== 'live' && lastFrame !== null) query.set('after', lastFrame);
+    try {
+      const response = await fetch(`/api/view?${query}`, {cache: 'no-store', signal: AbortSignal.timeout(2500)});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.arrayBuffer();
+      if (generation !== windowGeneration) return;
+      const headerSize = new DataView(data).getUint32(0, true);
+      const offset = 4 + Math.ceil(headerSize / 4) * 4;
+      const state = JSON.parse(textDecoder.decode(new Uint8Array(data, 4, headerSize)));
+      if (state.window_points === null && (state.frame_id !== lastFrame || lastFrame === null)) throw new Error('Missing cached frame');
+      if (data.byteLength - offset !== (state.window_points ?? 0) * 12) throw new Error('Invalid point payload');
+      if (state.window_points !== null) framePoints = new Float32Array(data, offset);
+      lastFrame = state.frame_id;
+      show(state, framePoints);
+    } catch {
+      if (generation !== windowGeneration) return;
+      lastFrame = null;
+      framePoints = emptyPoints;
+      headingCarry = relativeHeading() ?? headingCarry;
+      sensorHeading = headingReference = null;
+      showGyroCalibration(null, null);
+      showHeading();
+      el('vibration').textContent = '—';
+      ratesFrom = undefined;
+      for (const id of ['mbps', 'cloud-rate', 'imu-rate', 'point-rate', 'valid-rate']) el(id).textContent = '—';
+      el('status').classList.remove('live');
+      el('status').textContent = '网页接收服务已断开';
+      el('empty').hidden = points.length > 0;
+      el('empty').textContent = '正在重连本机接收服务';
+    } finally {
+      setTimeout(poll, Math.max(0, (mode === 'accumulate' ? 50 : 33) - (performance.now() - started)));
+    }
+  }
+
+  function changePointWindow(normalizeInput = true) {
+    const mode = el('point-window').value;
+    const input = el('accumulation-seconds');
+    const value = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : 0.5;
+    const nextWindow = Math.round(Math.min(5, Math.max(0.1, value)) * 10) * 100;
+    const seconds = (nextWindow / 1000).toFixed(1);
+    if (normalizeInput) input.value = seconds;
+    input.disabled = mode !== 'accumulate';
+    if (windowMode === mode && accumulationWindow === nextWindow) return;
+    windowMode = mode;
+    accumulationWindow = nextWindow;
+    el('window-label').textContent = mode === 'live' ? '实时 · 最近 40 ms' :
+      mode === 'frame' ? '等待完整扫角' : `累积 · 每帧 ${seconds} s`;
+    el('range-title').textContent = mode === 'live' ? '实测回波 · 最近 3 秒' : '实测回波 · 当前帧';
+    windowGeneration++;
+    lastFrame = null;
+    framePoints = points = emptyPoints;
+    el('window-count').textContent = '0';
+    coverageBuckets.clear();
+    drawCoverage();
+    draw();
+    saveViewPreferences();
+  }
+
+  const viewStorageKey = 't100-point-cloud-view-v1';
+
+  function saveViewPreferences() {
+    try {
+      localStorage.setItem(viewStorageKey, JSON.stringify({
+        mode: windowMode, windowMs: accumulationWindow, yaw, pitch, span, fitted,
+        level: el('level').checked, relative: el('relative-yaw').checked, overlay: el('show-blind').checked,
+        heading: relativeHeading() ?? headingCarry,
+      }));
+    } catch {
+      // Rendering still works when this browser has disabled local storage.
+    }
+  }
+
+  function restoreViewPreferences() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(viewStorageKey));
+      if (!saved) return;
+      if (['live', 'frame', 'accumulate'].includes(saved.mode)) el('point-window').value = saved.mode;
+      if (Number.isFinite(saved.windowMs)) el('accumulation-seconds').value = saved.windowMs / 1000;
+      if (Number.isFinite(saved.yaw)) yaw = saved.yaw;
+      if (Number.isFinite(saved.pitch)) pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, saved.pitch));
+      if (Number.isFinite(saved.span)) span = Math.max(0.8, Math.min(150, saved.span));
+      fitted = saved.fitted === true;
+      if (typeof saved.level === 'boolean') el('level').checked = saved.level;
+      if (typeof saved.overlay === 'boolean') el('show-blind').checked = saved.overlay;
+      el('relative-yaw').checked = el('level').checked && saved.relative === true;
+      if (el('relative-yaw').checked && Number.isFinite(saved.heading)) headingCarry = saved.heading;
+      changePointWindow();
+    } catch {
+      // The page can start with its normal view when storage is unavailable.
+    }
+  }
+
+  function showScanStatus() {
+    const mode = displayedMode();
+    const profile = mode === 'full' ? '全周输出' : mode === 'boot' ? '开机受限视野' :
+      mode === 'custom' ? '自定义 ROI' : '等待点云识别视野';
+    const target = targetState === null ? '目标状态未读到' : `目标状态 ${targetState}`;
+    const summary = reboot ? '等待雷达重启并恢复推流…' :
+      [profile, target, scanNotice].filter(Boolean).join(' · ');
+    if (el('scan-status').textContent !== summary) el('scan-status').textContent = summary;
+    const roiButton = el('roi-toggle');
+    const unlocked = mode === 'full';
+    roiButton.disabled = scanBusy || Boolean(reboot) || !mode;
+    roiButton.setAttribute('aria-pressed', unlocked);
+    el('roi-switch-state').textContent = mode ? (unlocked ? '开' : '关') : '—';
+    el('point-period').textContent = scanProfile === 'full' ? '475 µs' : scanProfile === 'boot' ? '316–446 µs' : '—';
+    const targetButton = el('target-toggle');
+    targetButton.disabled = scanBusy || Boolean(reboot) || ![1, 2].includes(targetState);
+    targetButton.textContent = [1, 2].includes(targetState) ? `工作状态 ${targetState} → ${3 - targetState}` : '切换工作状态 1／2';
+    for (const button of document.querySelectorAll('[data-control]')) button.disabled = scanBusy || Boolean(reboot);
+    el('roi-window-text').textContent = mode === 'custom' ? configuredWindows.map(([start, stop, low, high]) =>
+      `方位 ${start}°–${stop}° · 俯仰 ${low}°–${high}°`).join(' ／ ') :
+      mode === 'boot' ? '原厂裁切 · 原盲区约 159°–246°' : mode === 'full' ? 'ROI 已解锁 · 全周输出' : '等待识别视野';
+  }
+
+  async function requestJson(path, body) {
+    const options = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+    const response = await fetch(path, {...options, signal: AbortSignal.timeout(8000)});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    return data;
+  }
+
+  async function scanChange(action, value) {
+    if (scanBusy) return;
+    if (reboot && performance.now() >= reboot.deadline) {
+      reboot = null;
+      scanNotice = '重启恢复未确认';
+    }
+    if (reboot && action) return;
+    scanBusy = true;
+    const previousPointEpoch = pointEpoch;
+    if (action) {
+      scanNotice = '正在执行…';
+      el('vibration').textContent = '—';
+      if (el('device-tools').open) el('tool-note').textContent = '正在执行…';
+    }
+    showScanStatus();
+    try {
+      const result = await requestJson('/api/fov', action === undefined ? undefined : {action, value});
+      if (result.reboot_requested) {
+        reboot = {pointEpoch: previousPointEpoch, deadline: performance.now() + 20000};
+        configuredRoi = targetState = null;
+        configuredWindows = [];
+        scanProfile = null;
+        el('tool-note').textContent = '雷达已接受重启请求，等待推流恢复。';
+        return;
+      }
+      if (action || configuredRoi !== result.roi || targetState !== result.target) coverageBuckets.clear();
+      configuredRoi = result.roi;
+      configuredWindows = result.windows;
+      targetState = result.target;
+      scanNotice = '';
+      if (action && el('device-tools').open) el('tool-note').textContent = '雷达已确认命令。观察实时推流核对效果。';
+    } catch (error) {
+      if (!reboot) scanNotice = `状态未确认 · ${error.message}`;
+      if (action && el('device-tools').open) el('tool-note').textContent = scanNotice;
+    } finally {
+      scanBusy = false;
+      if (action) coverageBuckets.clear();
+      showPoseStatus();
+      showScanStatus();
+    }
+  }
+
+  function selectTool(tab) {
+    for (const button of document.querySelectorAll('[data-tool]')) {
+      const selected = button.dataset.tool === tab;
+      button.setAttribute('aria-pressed', selected);
+      el(button.dataset.tool).hidden = !selected;
+    }
+    el('tool-note').textContent = '';
+    if (tab === 'diagnostics-panel') updateRecording();
+  }
+
+  async function readDiagnostics() {
+    const button = el('read-parameters');
+    button.disabled = true;
+    try {
+      const diagnostics = await requestJson('/api/device');
+      const output = el('diagnostic-output');
+      output.textContent = JSON.stringify(diagnostics, null, 2);
+      output.hidden = false;
+      el('tool-note').textContent = '已读取设备参数和收包统计。顶层 target 来自专用目标状态命令。';
+    } catch (error) {
+      el('tool-note').textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function exportDiagnostics() {
+    const button = el('export-diagnostics');
+    button.disabled = true;
+    try {
+      const {path} = await requestJson('/api/fov', {action: 'save_diagnostics'});
+      el('tool-note').textContent = `已保存诊断 · ${path}`;
+    } catch (error) {
+      el('tool-note').textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  let recordPoll = null;
+  async function updateRecording(seconds) {
+    if (recordPoll !== null) clearTimeout(recordPoll);
+    recordPoll = null;
+    const button = el('start-recording');
+    const label = el('record-status');
+    button.disabled = true;
+    try {
+      const result = seconds === undefined ? await requestJson('/api/record') :
+        await requestJson('/api/fov', {action: 'record', value: seconds});
+      if (result.recording) {
+        label.textContent = '正在录制原始点云和 IMU UDP…';
+        recordPoll = setTimeout(() => updateRecording(), 700);
+        return;
+      }
+      label.textContent = result.path ?
+        `${result.error ? '录制错误 ' + result.error : '录制完成'} · 点云 ${result.point_packets} 包 · IMU ${result.imu_packets} 包 · 写盘队列丢 ${result.queue_dropped} 包 · ${result.path}` : '';
+    } catch (error) {
+      label.textContent = error.message;
+    }
+    button.disabled = false;
+  }
+
+  function drawing(id, width, height) {
+    const graphic = el(id);
+    const dpr = Math.min(devicePixelRatio, 2);
+    graphic.width = Math.round(graphic.clientWidth * dpr);
+    graphic.height = Math.round(graphic.clientHeight * dpr);
+    const c = graphic.getContext('2d');
+    c.setTransform(graphic.width / width, 0, 0, graphic.height / height, 0, 0);
+    c.clearRect(0, 0, width, height);
+    return c;
+  }
+
+  function drawFovVolume(id, gap) {
+    const c = drawing(id, 500, 258);
+    const facing = radians(gapCenter);
+    const clipped = yaw => Math.abs((yaw - gapCenter + 540) % 360 - 180) < gap / 2;
+    const point = (yaw, elevation, radius) => {
+      const a = radians(yaw) - facing, b = radians(elevation);
+      const depth = radius * Math.cos(b) * Math.cos(a);
+      return [173 - radius * Math.cos(b) * Math.sin(a), 136 + depth * 0.45 - radius * Math.sin(b) * 0.89];
+    };
+    const path = positions => {
+      c.beginPath();
+      positions.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+    };
+    const radius = 132;
+    path(Array.from({length: 145}, (_, i) => point(i * 2.5, 0, radius)));
+    c.strokeStyle = '#35556a'; c.setLineDash([4, 5]); c.stroke(); c.setLineDash([]);
+    const cells = Array.from({length: 144}, (_, i) => i * 2.5);
+    cells.sort((a, b) => Math.cos(radians(a + 1.25) - facing) - Math.cos(radians(b + 1.25) - facing));
+    for (const a of cells) {
+      if (clipped(a + 1.25)) continue;
+      const b = a + 2.5, near = Math.cos(radians(a + 1.25) - facing) > 0;
+      path([point(a, -7, radius), point(b, -7, radius), point(b, 52, radius), point(a, 52, radius)]);
+      c.closePath(); c.fillStyle = near ? '#33a6c486' : '#27779373'; c.fill();
+      for (const pitch of [-7, 52]) {
+        path([point(a, pitch, radius), point(b, pitch, radius)]);
+        c.strokeStyle = near ? '#8ae9f4' : '#5cabbd'; c.lineWidth = 1.25; c.stroke();
+      }
+    }
+    if (gap) {
+      for (const yaw of [gapCenter - gap / 2, gapCenter + gap / 2]) {
+        path([[173, 136], point(yaw, -7, radius), point(yaw, 52, radius)]);
+        c.closePath(); c.fillStyle = '#54c5e22b'; c.fill(); c.strokeStyle = '#f6b567'; c.stroke();
+      }
+    }
+    c.fillStyle = '#142b3b'; c.strokeStyle = '#a8d7e3'; c.lineWidth = 1.5;
+    c.beginPath(); c.roundRect(161, 128, 24, 15, 4); c.fill(); c.stroke();
+    c.fillStyle = '#bccedc'; c.textAlign = 'center'; c.font = '14px system-ui';
+    c.fillText('立体视野', 173, 241);
+
+    const x = 410, y = 120, r = 63;
+    const edge = yaw => -Math.PI / 2 - radians(yaw);
+    const sector = (from, to, color) => {
+      c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, edge(from), edge(to), true);
+      c.closePath(); c.fillStyle = color; c.fill();
+    };
+    if (gap) {
+      const from = gapCenter - gap / 2, to = gapCenter + gap / 2;
+      sector(to, from + 360, '#35abd295');
+      sector(from, to, '#e99c4564');
+    } else {
+      sector(0, 360, '#35abd295');
+    }
+    c.strokeStyle = '#83bdce'; c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.stroke();
+    c.fillStyle = '#e9f4f8'; c.beginPath(); c.arc(x, y, 3, 0, 2 * Math.PI); c.fill();
+    c.fillStyle = '#bccedc'; c.fillText('前 0°', x, 44); c.fillText('俯视', x, 241);
+    c.fillStyle = gap ? '#ffc881' : '#8cdef1'; c.fillText(gap ? '后方约 87° 缺口' : '完整一圈', x, 210);
+  }
+
+  function drawFovSection() {
+    const c = drawing('fov-section', 440, 125);
+    const x = 75, y = 96, radius = 107;
+    const from = radians(-52), to = radians(7);
+    c.beginPath(); c.moveTo(x, y); c.arc(x, y, radius, from, to); c.closePath();
+    c.fillStyle = '#35abd267'; c.fill(); c.strokeStyle = '#6ddef2'; c.lineWidth = 1.5; c.stroke();
+    c.strokeStyle = '#b6c9d7'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(x, y); c.lineTo(250, y); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#b8ebf6'; c.font = '15px system-ui'; c.fillText('+52°', 153, 22); c.fillText('−7°', 190, 117);
+    c.fillStyle = '#e7f0f7'; c.font = 'bold 21px system-ui'; c.fillText('59°', 105, 72);
+    c.fillStyle = '#b6c9d7'; c.font = '13px system-ui'; c.fillText('水平 0°', 257, y+4);
+  }
+
+  function paintFovGuide() {
+    drawFovVolume('limited-fov', gapEnd - gapStart);
+    drawFovVolume('full-fov', 0);
+    drawFovSection();
+  }
+
+  function openFovGuide() {
+    el('fov-guide').showModal();
+    paintFovGuide();
+  }
+
+  for (const surface of [canvas, poseCanvas]) {
+    surface.addEventListener('pointerdown', event => {
+      if (dragging) return;
+      dragging = {id: event.pointerId, x: event.clientX, y: event.clientY};
+      surface.setPointerCapture(event.pointerId);
+    });
+    surface.addEventListener('pointermove', event => {
+      if (dragging?.id !== event.pointerId) return;
+      yaw += (event.clientX - dragging.x) * 0.008;
+      pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch + (event.clientY - dragging.y) * 0.008));
+      dragging.x = event.clientX;
+      dragging.y = event.clientY;
+      draw();
+    });
+    surface.addEventListener('lostpointercapture', event => {
+      if (dragging?.id === event.pointerId) {
+        dragging = null;
+        saveViewPreferences();
+      }
+    });
+  }
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    span = Math.max(0.8, Math.min(150, span * Math.exp(event.deltaY * 0.0014)));
+    fitted = true;
+    draw();
+    saveViewPreferences();
+  }, {passive: false});
+  el('orbit').onclick = () => { yaw = -0.7; pitch = 0.57; draw(); saveViewPreferences(); };
+  el('top').onclick = () => { yaw = Math.PI / 2; pitch = Math.PI / 2; draw(); saveViewPreferences(); };
+  el('show-blind').onchange = () => { draw(); saveViewPreferences(); };
+  el('level').onchange = () => {
+    if (!el('level').checked) {
+      el('relative-yaw').checked = false;
+      headingCarry = null;
+    }
+    showHeading();
+    draw();
+    saveViewPreferences();
+  };
+  el('relative-yaw').onchange = () => {
+    if (el('relative-yaw').checked) el('level').checked = true;
+    headingReference = sensorHeading;
+    headingCarry = null;
+    showHeading();
+    draw();
+    saveViewPreferences();
+  };
+  el('zero-yaw').onclick = () => {
+    headingReference = sensorHeading;
+    headingCarry = null;
+    showHeading();
+    draw();
+    saveViewPreferences();
+  };
+  el('calibrate-gyro').onclick = () => {
+    el('gyro-dialog').showModal();
+    refreshGyroDialog();
+  };
+  el('start-gyro').onclick = () => {
+    gyroPlot = 'trace';
+    gyroAction('/api/imu/calibrate', {duration_s: Number(el('gyro-duration').value)});
+  };
+  el('apply-gyro').onclick = () => {
+    if (gyroCandidate !== null) gyroAction('/api/imu/apply-calibration', {candidate_id: gyroCandidate});
+  };
+  el('gyro-trace').onclick = () => { gyroPlot = 'trace'; if (gyroDetails) renderGyroDialog(gyroDetails); };
+  el('gyro-allan').onclick = () => { gyroPlot = 'allan'; if (gyroDetails) renderGyroDialog(gyroDetails); };
+  setInterval(refreshGyroDialog, 450);
+  el('point-window').onchange = () => changePointWindow();
+  const accumulationInput = el('accumulation-seconds');
+  accumulationInput.oninput = () => {
+    if (Number.isFinite(accumulationInput.valueAsNumber) && accumulationInput.validity.valid) changePointWindow(false);
+  };
+  accumulationInput.onchange = accumulationInput.onblur = () => changePointWindow();
+  accumulationInput.onkeydown = event => {
+    if (event.key === 'Enter') accumulationInput.blur();
+  };
+  el('roi-toggle').onclick = () => scanChange('roi', displayedMode() !== 'full');
+  el('target-toggle').onclick = () => scanChange('target', 3 - targetState);
+  el('show-tools').onclick = () => { el('device-tools').showModal(); showScanStatus(); };
+  for (const button of document.querySelectorAll('[data-tool]')) button.onclick = () => selectTool(button.dataset.tool);
+  el('roi-form').onsubmit = event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    scanChange('custom_roi', ['start', 'stop', 'low', 'high'].map(key => Number(form.get(key))));
+  };
+  el('boot-roi').onclick = () => scanChange('boot_roi');
+  el('sampling-on').onclick = () => scanChange('sampling', true);
+  el('sampling-off').onclick = () => scanChange('sampling', false);
+  el('local-stream').onclick = () => scanChange('local_stream');
+  el('device-reboot').onclick = () => scanChange('reboot');
+  el('destination-form').onsubmit = event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    scanChange('destination', [form.get('channel'), form.get('host').trim(), Number(form.get('port'))]);
+  };
+  el('read-parameters').onclick = readDiagnostics;
+  el('export-diagnostics').onclick = exportDiagnostics;
+  el('record-form').onsubmit = event => {
+    event.preventDefault();
+    updateRecording(Number(new FormData(event.currentTarget).get('seconds')));
+  };
+  el('show-fov').onclick = openFovGuide;
+  window.addEventListener('resize', () => { if (el('fov-guide').open) paintFovGuide(); });
+  window.addEventListener('pagehide', saveViewPreferences);
+  restoreViewPreferences();
+  if (new URLSearchParams(location.search).get('fov') === '1') openFovGuide();
+  new ResizeObserver(draw).observe(canvas);
+  poll();
+  scanChange();
+  setInterval(() => scanChange(), 6000);
+</script>
+</body>
+</html>
