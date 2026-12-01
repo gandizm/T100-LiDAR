@@ -109,6 +109,7 @@
   .gyro-actions label { color: #a8bfd1; font-size: 12px; }
   #gyro-duration { font: inherit; padding: 4px; border-radius: 5px; background: #0b1723; color: #e7f0f7; border: 1px solid #385569; }
   #start-gyro, #apply-gyro { background: #18495b; border-color: #489fb5; }
+  #stop-gyro:not(:disabled) { color: #ffdbac; border-color: #88624a; background: #3b2b26; }
   #gyro-toast { position: fixed; z-index: 3; bottom: max(62px, calc(env(safe-area-inset-bottom) + 62px));
     right: 16px; max-width: calc(100vw - 32px); background: #153b41; color: #d5fff8; border: 1px solid #479484;
     border-radius: 8px; padding: 10px 14px; box-shadow: 0 6px 24px #03080e88; font-size: 13px; pointer-events: none; }
@@ -222,7 +223,7 @@
     <button id="top" type="button">俯视</button>
     <label><input id="show-blind" type="checkbox" checked> 叠加方向</label>
     <label title="静置或缓慢运动时估计重力方向"><input id="level" type="checkbox" checked> 重力调平</label>
-    <label title="由扣除零偏后的陀螺角速度估计相对旋转，长期仍可能漂移"><input id="relative-yaw" type="checkbox"> 相对航向</label>
+    <label title="将相对航向应用到点云和方向叠加"><input id="relative-yaw" type="checkbox"> 航向叠加</label>
     <button id="zero-yaw" type="button" disabled>设航向零点</button>
     <button id="calibrate-gyro" type="button" aria-haspopup="dialog">标定陀螺零偏</button>
   </div>
@@ -250,7 +251,7 @@
   <div>
     <div class="gyro-actions">
       <div><label for="gyro-duration">采集时长</label><select id="gyro-duration"><option value="4">4 秒 · 快速</option><option value="60">60 秒 · 稳态</option><option value="300">5 分钟 · 噪声</option></select><button id="start-gyro" type="button" disabled>开始采集</button></div>
-      <button id="apply-gyro" type="button" hidden>确认应用到网页</button>
+      <div><button id="stop-gyro" type="button" disabled>停止采集</button><button id="clear-gyro" type="button" disabled>清除记录</button><button id="apply-gyro" type="button" hidden>确认应用到网页</button></div>
     </div>
     <p id="gyro-hint">采集结束后可预览结果，再确认应用到当前网页。</p>
   </div>
@@ -351,7 +352,6 @@
   let sensorHeading = null;
   let headingReference = null;
   let headingCarry = null;
-  let gyroCalibrated = false;
   let gyroCandidate = null;
   let gyroRequest = false;
   let gyroNotice = '';
@@ -376,7 +376,7 @@
     const k = 1 / (1 + z);
     const m = z < -0.99999 ? [1, 0, 0, 0, -1, 0, 0, 0, -1] :
       [1 - x*x*k, -x*y*k, -x, -x*y*k, 1 - y*y*k, -y, x, y, z];
-    const angle = relativeHeading();
+    const angle = el('relative-yaw').checked ? relativeHeading() : null;
     if (angle === null) return m;
     const c = Math.cos(angle), s = Math.sin(angle);
     return [c*m[0]-s*m[3], c*m[1]-s*m[4], c*m[2]-s*m[5],
@@ -384,14 +384,13 @@
   }
 
   function relativeHeading() {
-    if (!el('relative-yaw').checked || sensorHeading === null || headingReference === null) return null;
+    if (sensorHeading === null || headingReference === null) return null;
     const angle = sensorHeading - headingReference;
     return Math.atan2(Math.sin(angle), Math.cos(angle));
   }
 
   function showHeading() {
-    const enabled = el('relative-yaw').checked;
-    el('zero-yaw').disabled = !enabled || sensorHeading === null;
+    el('zero-yaw').disabled = sensorHeading === null;
   }
 
   function showGyroCalibration(calibration, imu) {
@@ -402,6 +401,7 @@
     if (state === 'collecting') button.textContent = '标定中 · ' + Math.ceil(calibration.remaining_s) + ' s';
     else if (state === 'analyzing') button.textContent = '正在分析';
     else if (state === 'pending') button.textContent = '标定完成 · 查看';
+    else if (state === 'stopped') button.textContent = '已停止 · 查看';
     else button.textContent = '标定陀螺零偏';
     if (state !== previousGyroState) {
       if (state === 'pending') gyroToast('陀螺标定完成，可打开查看并应用。');
@@ -489,13 +489,15 @@
     const state = details.calibration, imu = details.imu, report = state.report;
     const busy = state.state === 'collecting' || state.state === 'analyzing';
     const labels = {collecting: '采集中 · 剩余 ' + Math.ceil(state.remaining_s) + ' s', analyzing: '分析静止段和噪声',
-      pending: '标定完成 · 等待确认', motion: '有效静止段不足', interrupted: '采集已中断'};
+      pending: '标定完成 · 等待确认', motion: '有效静止段不足', interrupted: '采集已中断', stopped: '采集已停止'};
     el('gyro-state').textContent = labels[state.state] ?? (report?.bias_deg_s ? '标定完成 · 已应用' : '等待采集');
     el('gyro-count').textContent = number.format(state.samples) + ' 样本' + (report?.accepted_samples != null ? ' · 有效 ' + number.format(report.accepted_samples) : '');
     el('gyro-progress').value = state.elapsed_s / state.duration_s;
     el('close-gyro').textContent = busy ? '后台运行' : '关闭';
     el('gyro-duration').disabled = busy;
     el('start-gyro').disabled = busy || gyroRequest || !imu;
+    el('stop-gyro').disabled = !busy || gyroRequest;
+    el('clear-gyro').disabled = busy || gyroRequest || (state.samples === 0 && !report && state.state !== 'stopped');
     el('apply-gyro').hidden = state.candidate_id == null;
     el('apply-gyro').disabled = gyroRequest;
     gyroCandidate = state.candidate_id;
@@ -510,7 +512,7 @@
     if (el('gyro-allan').disabled) gyroPlot = 'trace';
     el('gyro-allan').setAttribute('aria-pressed', gyroPlot === 'allan');
     el('gyro-trace').setAttribute('aria-pressed', gyroPlot === 'trace');
-    el('gyro-hint').textContent = gyroNotice || (!imu && !showBias ? '等待新的 IMU 数据。' : busy ? '可关闭弹窗，后台继续采集。' :
+    el('gyro-hint').textContent = gyroNotice || (state.state === 'stopped' ? '曲线已保留，可清除记录后重新采集。' : !imu && !showBias ? '等待新的 IMU 数据。' : busy ? '可关闭弹窗，后台继续采集。' :
       state.candidate_id ? '确认后把本次零偏用于当前网页。' : '采集结束后可预览结果，再确认应用到当前网页。');
     drawGyroChart(state);
   }
@@ -535,9 +537,13 @@
     gyroNotice = '';
     el('start-gyro').disabled = true;
     el('apply-gyro').disabled = true;
+    el('stop-gyro').disabled = true;
+    el('clear-gyro').disabled = true;
     try {
       await requestJson(path, data);
       if (path.endsWith('/apply-calibration')) gyroToast('标定已应用到当前网页。');
+      if (path.endsWith('/stop-calibration')) gyroToast('采集已停止。');
+      if (path.endsWith('/clear-calibration')) gyroToast('标定记录已清除。');
     } catch (error) {
       gyroNotice = error.message;
     } finally {
@@ -679,8 +685,7 @@
     const roll = Math.atan2(y,z)*180/Math.PI;
     const tilt = Math.atan2(-x,Math.hypot(y,z))*180/Math.PI;
     const heading = relativeHeading();
-    const yawStatus = heading !== null ? `相对 Yaw ${(heading*180/Math.PI).toFixed(1)}°` :
-      !el('relative-yaw').checked ? '相对航向关闭' : gyroCalibrated ? '相对航向待更新' : '相对航向待标定';
+    const yawStatus = heading === null ? '相对 Yaw —' : `相对 Yaw ${(heading*180/Math.PI).toFixed(1)}°`;
     el('pose-data').textContent = `横滚 ${roll.toFixed(1)}° · 俯仰 ${tilt.toFixed(1)}° · ${yawStatus}`;
   }
 
@@ -884,18 +889,19 @@
       scanChange();
     }
     const now = performance.now();
-    upVector = state.imu?.up ?? null;
-    gyroCalibrated = state.gyro_calibration?.bias_deg_s != null;
-    const imuOrientation = gyroCalibrated ? state.imu?.orientation : null;
+    const imuFresh = state.imu?.age_ms != null && state.imu.age_ms < 500;
+    upVector = imuFresh ? state.imu.up : null;
+    const imuOrientation = imuFresh ? state.imu.orientation : null;
     if (orientationEpoch !== state.imu?.orientation_epoch || (ratesFrom && state.uptime_s < ratesFrom.uptime_s)) {
       headingCarry = relativeHeading() ?? headingCarry;
       headingReference = null;
       orientationEpoch = state.imu?.orientation_epoch;
     }
+    if (!imuFresh) headingCarry = relativeHeading() ?? headingCarry;
     // World-Z twist of the attitude, independent of the viewer orbit or a near-vertical forward axis.
     sensorHeading = imuOrientation && Math.hypot(imuOrientation[0], imuOrientation[3]) > 0.005 ?
       2 * Math.atan2(imuOrientation[3], imuOrientation[0]) : null;
-    if (el('relative-yaw').checked && headingReference === null && sensorHeading !== null) {
+    if (headingReference === null && sensorHeading !== null) {
       headingReference = sensorHeading - (headingCarry ?? 0);
       headingCarry = null;
     }
@@ -1042,7 +1048,7 @@
       if (typeof saved.level === 'boolean') el('level').checked = saved.level;
       if (typeof saved.overlay === 'boolean') el('show-blind').checked = saved.overlay;
       el('relative-yaw').checked = el('level').checked && saved.relative === true;
-      if (el('relative-yaw').checked && Number.isFinite(saved.heading)) headingCarry = saved.heading;
+      if (Number.isFinite(saved.heading)) headingCarry = saved.heading;
       changePointWindow();
     } catch {
       // The page can start with its normal view when storage is unavailable.
@@ -1310,7 +1316,6 @@
   el('level').onchange = () => {
     if (!el('level').checked) {
       el('relative-yaw').checked = false;
-      headingCarry = null;
     }
     showHeading();
     draw();
@@ -1318,8 +1323,6 @@
   };
   el('relative-yaw').onchange = () => {
     if (el('relative-yaw').checked) el('level').checked = true;
-    headingReference = sensorHeading;
-    headingCarry = null;
     showHeading();
     draw();
     saveViewPreferences();
@@ -1339,6 +1342,8 @@
     gyroPlot = 'trace';
     gyroAction('/api/imu/calibrate', {duration_s: Number(el('gyro-duration').value)});
   };
+  el('stop-gyro').onclick = () => gyroAction('/api/imu/stop-calibration', {});
+  el('clear-gyro').onclick = () => gyroAction('/api/imu/clear-calibration', {});
   el('apply-gyro').onclick = () => {
     if (gyroCandidate !== null) gyroAction('/api/imu/apply-calibration', {candidate_id: gyroCandidate});
   };

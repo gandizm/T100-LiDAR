@@ -96,6 +96,55 @@ class Attitude:
         self.calibration_start_ns = None
         self.calibration_result = result
 
+    def stop_calibration(self):
+        if self.calibration_future is not None:
+            self.calibration_future.cancel()
+            self.calibration_future = None
+        elif self.calibration_samples is None:
+            return
+        self.finish_calibration("stopped")
+
+    def clear_calibration(self):
+        self.poll_calibration()
+        if self.calibration_samples is not None or self.calibration_future is not None:
+            raise ValueError("请先停止标定")
+        self.candidate_bias = None
+        self.candidate_id = None
+        self.calibration_report = None
+        self.calibration_plot.clear()
+        self.calibration_elapsed = 0.0
+        self.calibration_total = 0
+        self.calibration_result = "unavailable" if self.bias is None else "ready"
+
+    def restore_calibration(self, saved):
+        status = saved["state"]
+        if status not in ("pending", "ready", "unavailable", "stopped", "interrupted", "motion"):
+            raise ValueError("请先结束采集或分析，再恢复网页会话")
+        duration, elapsed, samples = (saved[key] for key in ("duration_s", "elapsed_s", "samples"))
+        if duration not in CALIBRATION_DURATIONS or not 0 <= elapsed <= duration or not 0 <= samples <= 1_000_000:
+            raise ValueError("无效标定会话进度")
+        trace = saved["trace_deg_s"]
+        if len(trace) > 202 or any(len(row) != 4 or not all(math.isfinite(value) for value in row) for row in trace):
+            raise ValueError("无效标定会话曲线")
+        bias = saved["bias_deg_s"]
+        candidate = saved["candidate_deg_s"]
+        for values in (bias, candidate):
+            if values is not None and (len(values) != 3 or not all(math.isfinite(value) for value in values)):
+                raise ValueError("无效标定会话零偏")
+        candidate_id = saved["candidate_id"]
+        if status == "pending" and (candidate is None or not isinstance(candidate_id, str) or len(candidate_id) != 32):
+            raise ValueError("标定会话缺少待确认结果")
+        self.bias = None if bias is None else tuple(map(math.radians, bias))
+        self.bias_source = saved["bias_source"]
+        self.calibration_result = status
+        self.calibration_duration = duration
+        self.calibration_elapsed = elapsed
+        self.calibration_total = samples
+        self.calibration_plot = [[row[0], 1, *map(math.radians, row[1:])] for row in trace]
+        self.calibration_report = saved["report"]
+        self.candidate_bias = tuple(map(math.radians, candidate)) if status == "pending" else None
+        self.candidate_id = candidate_id if status == "pending" else None
+
     def poll_calibration(self):
         future = self.calibration_future
         if future is None or not future.done():

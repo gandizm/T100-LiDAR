@@ -295,6 +295,16 @@ class PreviewReceiver(StreamReceiver):
                        "acc_g": self.imu["acc_g"]}
             return {"calibration": self.attitude.calibration_status(detail=True), "imu": imu}
 
+    def stop_gyro_calibration(self):
+        with self.lock:
+            self.attitude.stop_calibration()
+            return self.attitude.calibration_status()
+
+    def clear_gyro_calibration(self):
+        with self.lock:
+            self.attitude.clear_calibration()
+            return self.attitude.calibration_status()
+
     def apply_gyro_calibration(self, candidate_id):
         with self.lock:
             self.attitude.apply_calibration(candidate_id)
@@ -648,7 +658,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
         self.reply(200, content, mime)
 
     def do_POST(self):
-        if self.path not in ("/api/fov", "/api/imu/calibrate", "/api/imu/apply-calibration"):
+        gyro_controls = {"/api/imu/stop-calibration": self.server.receiver.stop_gyro_calibration,
+                         "/api/imu/clear-calibration": self.server.receiver.clear_gyro_calibration}
+        if self.path not in ("/api/fov", "/api/imu/calibrate", "/api/imu/apply-calibration", *gyro_controls):
             self.send_error(404)
             return
         hosts = {f"{host}:{self.server.server_port}" for host in ("localhost", "127.0.0.1")}
@@ -672,6 +684,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 if (not isinstance(data, dict) or data.keys() != {"candidate_id"} or
                         not isinstance(data["candidate_id"], str) or len(data["candidate_id"]) != 32):
                     raise ValueError
+            elif self.path in gyro_controls:
+                if data != {}:
+                    raise ValueError
             else:
                 action, value = parse_action(data)
         except ValueError:
@@ -681,6 +696,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self.send_control_result(lambda: self.server.receiver.calibrate_gyro(duration))
         elif self.path == "/api/imu/apply-calibration":
             self.send_control_result(lambda: self.server.receiver.apply_gyro_calibration(data["candidate_id"]))
+        elif self.path in gyro_controls:
+            self.send_control_result(gyro_controls[self.path])
         elif action in ("record", "record_imu"):
             self.send_control_result(lambda: self.server.recording.start(value, imu_only=action == "record_imu"))
         elif action == "save_diagnostics":
@@ -742,17 +759,23 @@ def main():
     gyro_options.add_argument("--gyro-default", type=Path, default=BENCH_DIR / "gyro_default.json" if bench_available else None,
                               help="host-side IMU calibration JSON for this LiDAR")
     gyro_options.add_argument("--no-host-gyro", action="store_true", help="skip loading host-side bias at startup")
+    gyro_options.add_argument("--gyro-session", type=Path, help="restore an exported idle or completed web calibration session")
     args = parser.parse_args()
     try:
         for address in (args.bind, args.source):
             socket.inet_pton(socket.AF_INET, address)
         page = Path(__file__).with_suffix(".html").read_bytes()
-        gyro_bias = None if args.no_host_gyro else load_gyro_default(args.gyro_default, args.source)
+        gyro_bias = None if args.no_host_gyro or args.gyro_session is not None else load_gyro_default(args.gyro_default, args.source)
         with ThreadingHTTPServer(("127.0.0.1", args.port), ViewerHandler) as server:
             server.recording = BenchRecording(args.capture_dir, args.source)
             receiver = PreviewReceiver(default_gyro_bias=gyro_bias, bind=args.bind, point_port=POINT_PORT, imu_port=IMU_PORT,
                                        source_ip=args.source, on_datagram=server.recording.enqueue)
             try:
+                if args.gyro_session is not None:
+                    saved = json.loads(args.gyro_session.read_text(encoding="utf-8"))
+                    if saved["source_ip"] != args.source:
+                        raise ValueError("网页标定会话和雷达地址不匹配")
+                    receiver.attitude.restore_calibration(saved["calibration"])
                 receiver.start()
                 server.receiver = receiver
                 server.scan_mode = ScanMode(args.source)
@@ -764,7 +787,7 @@ def main():
                 receiver.close()
     except KeyboardInterrupt:
         return
-    except (OSError, ValueError, OverflowError) as exc:
+    except (OSError, ValueError, OverflowError, KeyError, TypeError) as exc:
         parser.exit(1, f"Cannot start live viewer: {exc}\n")
 
 
