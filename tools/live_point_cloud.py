@@ -9,6 +9,7 @@ import ipaddress
 import json
 import math
 from queue import Empty, Full, Queue
+import select
 import socket
 import struct
 import sys
@@ -26,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "references" / "sdcnm-T100-LiDAR" / "src"))
 from t100_lidar.client import Client, DeviceError
 from t100_lidar.parameters import PARAMETERS, ROI_PARAMETERS
-from t100_lidar.protocol import ProtocolError
+from t100_lidar.protocol import Frame, ProtocolError, decode_status
 from t100_lidar.recording import PcapWriter
 from t100_lidar.stream import StreamReceiver
 
@@ -40,26 +41,31 @@ MAX_JSON_POINTS = 4800
 VIBRATION_WINDOW_S = 2
 POINT_PORT = 60001
 IMU_PORT = 60003
+TELEMETRY_POLL_S = 2
+TEMPERATURE_FRESH_S = 6
 CONTROL_ERRORS = (OSError, ValueError, DeviceError, ProtocolError)
 BENCH_DIR = Path("G:/CodexResearch/t100_live_bench")
 
 
 def load_gyro_default(path, source_ip):
     if path is None:
-        return None
+        return None, None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return None
+        return None, None
     if not isinstance(data, dict):
         raise ValueError(f"Invalid gyro calibration in {path}")
     if data.get("source_ip") != source_ip:
-        return None
+        return None, None
     bias = data.get("bias_rad_s")
+    mode = data.get("work_mode")
     if (not isinstance(bias, list) or len(bias) != 3 or any(type(v) not in (float, int) for v in bias) or
             not math.hypot(*bias) <= math.radians(5)):
         raise ValueError(f"Invalid gyro calibration in {path}")
-    return tuple(bias)
+    if mode is not None and (type(mode) is not int or mode not in (1, 2)):
+        raise ValueError(f"Invalid gyro work mode in {path}")
+    return tuple(bias), mode
 
 
 @dataclass(frozen=True)
@@ -158,7 +164,7 @@ class PreviewReceiver(StreamReceiver):
     xyz = struct.Struct("<iii2x")
     max_range_sq_mm = 150_000 ** 2
 
-    def __init__(self, *, default_gyro_bias=None, **kwargs):
+    def __init__(self, *, default_gyro_bias=None, default_gyro_mode=None, **kwargs):
         super().__init__(**kwargs)
         self.counters["raw_points"] = 0
         self.batches = deque()
@@ -170,7 +176,8 @@ class PreviewReceiver(StreamReceiver):
         self.profile_streak = 0
         self.sweep = ElevationSweep()
         self.last_imu_at = None
-        self.attitude = Attitude(default_gyro_bias)
+        self.attitude = Attitude(default_gyro_bias, default_gyro_mode)
+        self.core_temperature = None
         self.vibration_samples = deque()
         self.vibration_at = 0
         self.vibration = None
@@ -277,6 +284,25 @@ class PreviewReceiver(StreamReceiver):
             if self.attitude.calibration_samples is not None:
                 self.attitude.finish_calibration("interrupted")
 
+    def update_work_mode(self, target):
+        with self.lock:
+            mode = target if target in (1, 2) else None
+            if mode != self.attitude.work_mode:
+                self.core_temperature = None
+                self.attitude.set_work_mode(mode)
+
+    def update_temperature(self, celsius):
+        now = time.monotonic()
+        with self.lock:
+            self.core_temperature = (now, celsius)
+            self.attitude.observe_temperature(celsius, now)
+
+    def temperature_at(self, now):
+        if self.core_temperature is None:
+            return None
+        last_at, celsius = self.core_temperature
+        return celsius if now - last_at < TEMPERATURE_FRESH_S else None
+
     def calibrate_gyro(self, duration):
         with self.lock:
             if self.last_imu_at is None or time.monotonic() - self.last_imu_at >= 0.5:
@@ -286,14 +312,16 @@ class PreviewReceiver(StreamReceiver):
 
     def gyro_calibration_detail(self):
         with self.lock:
-            if self.last_imu_at is None or time.monotonic() - self.last_imu_at >= 0.5:
+            now = time.monotonic()
+            if self.last_imu_at is None or now - self.last_imu_at >= 0.5:
                 if self.attitude.calibration_samples is not None:
                     self.attitude.finish_calibration("interrupted")
                 imu = None
             else:
                 imu = {"gyro_deg_s": [math.degrees(value) for value in self.imu["gyro_rad_s"]],
                        "acc_g": self.imu["acc_g"]}
-            return {"calibration": self.attitude.calibration_status(detail=True), "imu": imu}
+            return {"calibration": self.attitude.calibration_status(detail=True), "imu": imu,
+                    "core_temperature_c": self.temperature_at(now)}
 
     def stop_gyro_calibration(self):
         with self.lock:
@@ -355,12 +383,13 @@ class PreviewReceiver(StreamReceiver):
             imu_fresh = imu_age is not None and imu_age < 500
             if not imu_fresh and self.attitude.calibration_samples is not None:
                 self.attitude.finish_calibration("interrupted")
+            state["core_temperature_c"] = self.temperature_at(now)
             state["gyro_calibration"] = self.attitude.calibration_status()
             state["imu"] = None if self.imu is None else {
                 **self.imu, "age_ms": imu_age,
                 "acc_m_s2": [v * 9.80665 for v in self.imu["acc_g"]],
                 "gyro_deg_s": [math.degrees(v) for v in self.imu["gyro_rad_s"]],
-                "gyro_corrected_deg_s": None if self.attitude.bias is None else [
+                "gyro_corrected_deg_s": None if not state["gyro_calibration"]["bias_active"] else [
                     math.degrees(v) for v in self.attitude.corrected_rate(self.imu["gyro_rad_s"])
                 ],
                 "up": self.attitude.up_in_body() if imu_fresh else None,
@@ -382,14 +411,59 @@ class PreviewReceiver(StreamReceiver):
 
 
 class ScanMode:
-    def __init__(self, source):
+    def __init__(self, source, bind, receiver):
         self.source = source
+        self.receiver = receiver
         self.lock = threading.Lock()
         self.saved_roi = 1
+        self.client = Client(source, timeout=0.7, bind=bind)
+        self.stop_event = threading.Event()
+        self.telemetry = threading.Thread(target=self.watch_telemetry, name="t100-telemetry", daemon=True)
+
+    def start(self):
+        self.telemetry.start()
+
+    def close(self):
+        self.stop_event.set()
+        if self.telemetry.is_alive():
+            self.telemetry.join()
+        self.client.close()
+
+    def watch_telemetry(self):
+        # Agras returns status traffic to the control source port after a read.
+        client = self.client
+        next_poll = 0
+        while not self.stop_event.wait(0.12):
+            if not self.lock.acquire(blocking=False):
+                continue
+            try:
+                for _ in range(64):
+                    if not select.select([client.socket], [], [], 0)[0]:
+                        break
+                    raw, source = client.socket.recvfrom(65535)
+                    if source != client.destination or not raw or raw[0] != 0x55:
+                        continue
+                    try:
+                        frame = Frame.decode(raw)
+                        if (frame.command_set, frame.command_id) != (1, 2):
+                            continue
+                        temp = decode_status(frame.payload).get(0x8007)
+                        if temp is not None and len(temp) == 4:
+                            self.receiver.update_temperature(struct.unpack("<i", temp)[0] / 100)
+                    except ProtocolError:
+                        continue
+                if time.monotonic() >= next_poll:
+                    next_poll = time.monotonic() + TELEMETRY_POLL_S
+                    self.receiver.update_work_mode(client.target_state())
+                    client.read_many(("imu_en",))
+            except CONTROL_ERRORS:
+                self.receiver.update_work_mode(None)
+            finally:
+                self.lock.release()
 
     def status(self):
-        with self.lock, Client(self.source) as client:
-            return self.read(client)
+        with self.lock:
+            return self.read(self.client)
 
     @staticmethod
     def read(client):
@@ -404,7 +478,9 @@ class ScanMode:
         return {"target": target, "roi": roi, "windows": windows}
 
     def apply(self, action, value):
-        with self.lock, Client(self.source) as client:
+        with self.lock:
+            client = self.client
+            self.receiver.update_work_mode(None)
             if action == "reboot":
                 client.reboot()
                 return {"reboot_requested": True}
@@ -436,6 +512,7 @@ class ScanMode:
             after = self.read(client)
             if after["target"] != expected_target or after["roi"] != expected_roi:
                 raise DeviceError("雷达控制回读和请求不一致")
+            self.receiver.update_work_mode(after["target"])
             return after
 
     @staticmethod
@@ -494,7 +571,8 @@ class ScanMode:
         return mask
 
     def diagnostics(self):
-        with self.lock, Client(self.source) as client:
+        with self.lock:
+            client = self.client
             try:
                 settings = client.read_many(PARAMETERS)
             except (DeviceError, ProtocolError):
@@ -659,7 +737,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         gyro_controls = {"/api/imu/stop-calibration": self.server.receiver.stop_gyro_calibration,
-                         "/api/imu/clear-calibration": self.server.receiver.clear_gyro_calibration}
+                         "/api/imu/clear-calibration": self.server.receiver.clear_gyro_calibration,
+                         "/api/imu/save-calibration": self.save_calibration}
         if self.path not in ("/api/fov", "/api/imu/calibrate", "/api/imu/apply-calibration", *gyro_controls):
             self.send_error(404)
             return
@@ -717,6 +796,20 @@ class ViewerHandler(BaseHTTPRequestHandler):
         diagnostics["telemetry"] = telemetry
         return diagnostics
 
+    def save_calibration(self):
+        directory = self.server.recording.directory
+        if directory is None:
+            raise DeviceError("请用 --capture-dir 指定保存目录")
+        calibration = self.server.receiver.gyro_calibration_detail()["calibration"]
+        if calibration["samples"] == 0 or calibration["state"] in ("collecting", "analyzing"):
+            raise DeviceError("请先完成或停止标定采集")
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"gyro_calibration_{datetime.now():%Y%m%d_%H%M%S_%f}.json"
+        with path.open("x", encoding="utf-8") as output:
+            json.dump({"source_ip": self.server.receiver.source_ip, "calibration": calibration},
+                      output, ensure_ascii=False, indent=2, allow_nan=False)
+        return {"path": str(path)}
+
     def save_diagnostics(self):
         directory = self.server.recording.directory
         if directory is None:
@@ -765,10 +858,12 @@ def main():
         for address in (args.bind, args.source):
             socket.inet_pton(socket.AF_INET, address)
         page = Path(__file__).with_suffix(".html").read_bytes()
-        gyro_bias = None if args.no_host_gyro or args.gyro_session is not None else load_gyro_default(args.gyro_default, args.source)
+        gyro_bias, gyro_mode = ((None, None) if args.no_host_gyro or args.gyro_session is not None
+                                else load_gyro_default(args.gyro_default, args.source))
         with ThreadingHTTPServer(("127.0.0.1", args.port), ViewerHandler) as server:
             server.recording = BenchRecording(args.capture_dir, args.source)
-            receiver = PreviewReceiver(default_gyro_bias=gyro_bias, bind=args.bind, point_port=POINT_PORT, imu_port=IMU_PORT,
+            receiver = PreviewReceiver(default_gyro_bias=gyro_bias, default_gyro_mode=gyro_mode,
+                                       bind=args.bind, point_port=POINT_PORT, imu_port=IMU_PORT,
                                        source_ip=args.source, on_datagram=server.recording.enqueue)
             try:
                 if args.gyro_session is not None:
@@ -778,11 +873,15 @@ def main():
                     receiver.attitude.restore_calibration(saved["calibration"])
                 receiver.start()
                 server.receiver = receiver
-                server.scan_mode = ScanMode(args.source)
-                server.page = page
-                print(f"Live T100 {args.source} → {args.bind}:60001/60003", flush=True)
-                print(f"http://127.0.0.1:{server.server_port}/", flush=True)
-                server.serve_forever(poll_interval=0.2)
+                server.scan_mode = ScanMode(args.source, args.bind, receiver)
+                try:
+                    server.scan_mode.start()
+                    server.page = page
+                    print(f"Live T100 {args.source} → {args.bind}:60001/60003", flush=True)
+                    print(f"http://127.0.0.1:{server.server_port}/", flush=True)
+                    server.serve_forever(poll_interval=0.2)
+                finally:
+                    server.scan_mode.close()
             finally:
                 receiver.close()
     except KeyboardInterrupt:

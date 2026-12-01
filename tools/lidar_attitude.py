@@ -2,6 +2,8 @@
 
 import math
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import time
 from uuid import uuid4
 
 from gyro_calibration import CALIBRATION_DURATIONS, estimate_calibration
@@ -39,12 +41,15 @@ def rotate(q, v):
 class Attitude:
     """Body-to-world quaternion with a gravity reference and no heading reference."""
 
-    def __init__(self, default_bias=None):
+    def __init__(self, default_bias=None, default_mode=None):
         self.q = None
         self.previous_ns = None
         self.epoch = 0
         self.bias = default_bias
         self.bias_source = None if default_bias is None else "default"
+        self.bias_mode = default_mode
+        self.bias_temperature = None
+        self.work_mode = None
         self.candidate_bias = None
         self.candidate_id = None
         self.calibration_samples = None
@@ -56,11 +61,22 @@ class Attitude:
         self.calibration_plot = []
         self.calibration_report = None
         self.calibration_future = None
+        self.calibration_mode = None
+        self.calibration_started_at = None
+        self.calibration_started_monotonic = None
+        self.calibration_temperature = []
 
     def reset(self):
         self.q = None
         self.previous_ns = None
         self.epoch += 1
+        if self.calibration_samples is not None:
+            self.finish_calibration("interrupted")
+
+    def set_work_mode(self, mode):
+        if mode == self.work_mode:
+            return
+        self.work_mode = mode
         if self.calibration_samples is not None:
             self.finish_calibration("interrupted")
 
@@ -70,6 +86,8 @@ class Attitude:
             raise ValueError("陀螺零偏正在标定")
         if type(duration) is not int or duration not in CALIBRATION_DURATIONS:
             raise ValueError("标定时长必须为 4、60 或 300 秒")
+        if self.work_mode not in (1, 2):
+            raise ValueError("等待雷达工作模式回读后再采集")
         self.candidate_bias = None
         self.candidate_id = None
         self.calibration_samples = []
@@ -80,13 +98,26 @@ class Attitude:
         self.calibration_total = 0
         self.calibration_plot = []
         self.calibration_report = None
+        self.calibration_mode = self.work_mode
+        self.calibration_started_at = datetime.now(timezone.utc).isoformat()
+        self.calibration_started_monotonic = time.monotonic()
+        self.calibration_temperature = []
+
+    def observe_temperature(self, celsius, received_at):
+        if self.calibration_samples is not None:
+            elapsed = max(0.0, received_at - self.calibration_started_monotonic)
+            self.calibration_temperature.append([round(elapsed, 3), celsius])
 
     def apply_calibration(self, candidate_id):
         self.poll_calibration()
         if self.candidate_bias is None or self.candidate_id != candidate_id:
             raise ValueError("该零偏候选已过期，请重新标定")
+        if self.calibration_mode is None or self.calibration_mode != self.work_mode:
+            raise ValueError("请在本次标定的工作模式下应用零偏")
         self.bias = self.candidate_bias
         self.bias_source = "manual"
+        self.bias_mode = self.calibration_mode
+        self.bias_temperature = self.temperature_summary()
         self.candidate_bias = None
         self.candidate_id = None
         self.calibration_result = "ready"
@@ -112,6 +143,9 @@ class Attitude:
         self.candidate_id = None
         self.calibration_report = None
         self.calibration_plot.clear()
+        self.calibration_mode = None
+        self.calibration_started_at = None
+        self.calibration_temperature.clear()
         self.calibration_elapsed = 0.0
         self.calibration_total = 0
         self.calibration_result = "unavailable" if self.bias is None else "ready"
@@ -136,12 +170,20 @@ class Attitude:
             raise ValueError("标定会话缺少待确认结果")
         self.bias = None if bias is None else tuple(map(math.radians, bias))
         self.bias_source = saved["bias_source"]
+        self.bias_mode = saved.get("bias_work_mode")
+        self.bias_temperature = saved.get("bias_temperature")
         self.calibration_result = status
         self.calibration_duration = duration
         self.calibration_elapsed = elapsed
         self.calibration_total = samples
         self.calibration_plot = [[row[0], 1, *map(math.radians, row[1:])] for row in trace]
         self.calibration_report = saved["report"]
+        self.calibration_mode = saved.get("work_mode")
+        self.calibration_started_at = saved.get("started_at_utc")
+        temperature = saved.get("temperature_trace_c", [])
+        if any(len(row) != 2 or not all(math.isfinite(value) for value in row) for row in temperature):
+            raise ValueError("无效标定会话温度曲线")
+        self.calibration_temperature = temperature
         self.candidate_bias = tuple(map(math.radians, candidate)) if status == "pending" else None
         self.candidate_id = candidate_id if status == "pending" else None
 
@@ -171,19 +213,40 @@ class Attitude:
             "samples": self.calibration_total,
             "bias_deg_s": None if self.bias is None else [math.degrees(value) for value in self.bias],
             "bias_source": self.bias_source,
+            "bias_active": self.active_bias() is not None,
+            "bias_work_mode": self.bias_mode,
+            "bias_temperature": self.bias_temperature,
             "candidate_deg_s": None if self.candidate_bias is None else [math.degrees(value) for value in self.candidate_bias],
             "candidate_id": self.candidate_id,
+            "work_mode": self.calibration_mode,
+            "active_work_mode": self.work_mode,
         }
         if detail:
+            result["started_at_utc"] = self.calibration_started_at
+            result["temperature_source"] = "core_temp_0x8007"
+            result["temperature"] = self.temperature_summary()
+            result["temperature_trace_c"] = self.calibration_temperature.copy()
             result["report"] = self.calibration_report
             result["trace_deg_s"] = [[row[0], *(math.degrees(total / row[1]) for total in row[2:])]
                                      for row in self.calibration_plot]
         return result
 
+    def temperature_summary(self):
+        samples = self.calibration_temperature
+        if not samples:
+            return None
+        values = [row[1] for row in samples]
+        return {"first_c": values[0], "last_c": values[-1], "min_c": min(values),
+                "max_c": max(values), "samples": len(values)}
+
+    def active_bias(self):
+        return self.bias if self.work_mode is not None and self.work_mode == self.bias_mode else None
+
     def corrected_rate(self, gyro):
-        if self.bias is None:
+        bias = self.active_bias()
+        if bias is None:
             return gyro
-        return tuple(value - zero for value, zero in zip(gyro, self.bias))
+        return tuple(value - zero for value, zero in zip(gyro, bias))
 
     def observe_calibration(self, timestamp_ns, acc_g, gyro, interval):
         if self.calibration_start_ns is None:
@@ -204,7 +267,7 @@ class Attitude:
             plotted[axis + 2] += gyro[axis]
         if self.calibration_elapsed < self.calibration_duration:
             return
-        self.calibration_future = CALIBRATION_WORKER.submit(estimate_calibration, self.calibration_samples, self.bias)
+        self.calibration_future = CALIBRATION_WORKER.submit(estimate_calibration, self.calibration_samples, self.active_bias())
         self.finish_calibration("analyzing")
 
     def update(self, timestamp_ns, acc_g, gyro):

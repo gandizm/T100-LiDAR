@@ -90,6 +90,7 @@
   .gyro-heading h2 { margin: 0; font-size: 21px; }
   .gyro-heading p, #gyro-hint { margin: 4px 0 0; color: #9db6cb; font-size: 12px; line-height: 1.35; }
   .gyro-progress-label { margin-bottom: 6px; color: #a8bfd1; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #gyro-thermal { margin: 6px 0 0; color: #ffc583; font-size: 12px; font-variant-numeric: tabular-nums; }
   #gyro-state { color: #c6efff; font-weight: 650; }
   #gyro-progress { display: block; width: 100%; height: 6px; accent-color: #56d5e8; }
   .gyro-axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -163,6 +164,7 @@
     <span>UDP 吞吐 <strong id="mbps">—</strong> Mb/s</span>
     <span>点云 <strong id="cloud-rate">—</strong> 包/秒</span>
     <span>IMU <strong id="imu-rate">—</strong> 包/秒</span>
+    <span title="雷达状态包报告的内核温度">内核温度 <strong id="core-temp">—</strong></span>
     <span title="UDP 点云包里的所有点槽，包括无回波点">收到 <strong id="point-rate">—</strong> 点槽/秒</span>
     <span title="最近 1 秒通过坐标过滤的点数">有效 <strong id="valid-rate">—</strong> 点/秒</span>
     <span>本次累计 <strong id="raw-total">0</strong> 点</span>
@@ -232,12 +234,13 @@
 <div id="gyro-toast" role="status" aria-live="polite" hidden></div>
 <dialog id="gyro-dialog" aria-labelledby="gyro-title">
   <div class="gyro-heading">
-    <div><h2 id="gyro-title">陀螺零偏标定</h2><p>固定雷达，采集期间保持静止和同一工作模式。</p></div>
+    <div><h2 id="gyro-title">陀螺零偏标定</h2><p>固定雷达，等当前模式的温度稳定后再采集。</p></div>
     <form method="dialog"><button id="close-gyro" type="submit">关闭</button></form>
   </div>
   <div>
     <div class="gyro-progress-label"><span id="gyro-state">等待采集</span><span id="gyro-count">0 样本</span></div>
     <progress id="gyro-progress" max="1" value="0" aria-label="标定采集进度"></progress>
+    <p id="gyro-thermal">等待雷达模式和内核温度</p>
   </div>
   <div class="gyro-axes" aria-label="三轴角速度与零偏">
     <div class="gyro-axis"><header>X · °/s</header><output id="gyro-x">—</output><small id="gyro-x-note">实时角速度</small></div>
@@ -245,13 +248,13 @@
     <div class="gyro-axis"><header>Z · °/s</header><output id="gyro-z">—</output><small id="gyro-z-note">实时角速度</small></div>
   </div>
   <div class="gyro-plot">
-    <div class="gyro-plot-tabs" role="group" aria-label="标定图表"><button id="gyro-trace" type="button" aria-pressed="true">角速度</button><button id="gyro-allan" type="button" aria-pressed="false" disabled>Allan 偏差</button></div>
-    <canvas id="gyro-chart" aria-label="三轴标定曲线"></canvas>
+    <div class="gyro-plot-tabs" role="group" aria-label="标定图表"><button id="gyro-trace" type="button" aria-pressed="true">角速度</button><button id="gyro-allan" type="button" aria-pressed="false" disabled>Allan 偏差</button><button id="gyro-temperature" type="button" aria-pressed="false" disabled>温度 °C</button></div>
+    <canvas id="gyro-chart" aria-label="标定曲线"></canvas>
   </div>
   <div>
     <div class="gyro-actions">
       <div><label for="gyro-duration">采集时长</label><select id="gyro-duration"><option value="4">4 秒 · 快速</option><option value="60">60 秒 · 稳态</option><option value="300">5 分钟 · 噪声</option></select><button id="start-gyro" type="button" disabled>开始采集</button></div>
-      <div><button id="stop-gyro" type="button" disabled>停止采集</button><button id="clear-gyro" type="button" disabled>清除记录</button><button id="apply-gyro" type="button" hidden>确认应用到网页</button></div>
+      <div><button id="stop-gyro" type="button" disabled>停止采集</button><button id="save-gyro" type="button" disabled>保存记录</button><button id="clear-gyro" type="button" disabled>清除记录</button><button id="apply-gyro" type="button" hidden>确认应用到网页</button></div>
     </div>
     <p id="gyro-hint">采集结束后可预览结果，再确认应用到当前网页。</p>
   </div>
@@ -393,7 +396,11 @@
     el('zero-yaw').disabled = sensorHeading === null;
   }
 
-  function showGyroCalibration(calibration, imu) {
+  function temperatureText(celsius) {
+    return typeof celsius === 'number' ? celsius.toFixed(2) + ' °C' : '—';
+  }
+
+  function showGyroCalibration(calibration, imu, temperature) {
     const button = el('calibrate-gyro');
     const fresh = imu?.age_ms != null && imu.age_ms < 500;
     const state = calibration?.state;
@@ -412,7 +419,14 @@
     const values = calibration?.bias_deg_s?.map(v => v.toFixed(3)).join(' / ');
     const corrected = imu?.gyro_corrected_deg_s?.map(v => v.toFixed(2)).join(' / ');
     const source = calibration?.bias_source === 'default' ? '载入的网页补偿' : '当前网页补偿';
-    const active = values === undefined ? '网页额外补偿关闭' : source + ' ' + values + ' °/s';
+    const mode = calibration?.bias_work_mode;
+    const thermal = calibration?.bias_temperature;
+    const condition = (mode ? ` · 模式 ${mode}` : '') +
+      (thermal && (!Number.isFinite(temperature) || temperature < thermal.min_c || temperature > thermal.max_c)
+        ? ` · 标定时 ${thermal.min_c.toFixed(2)}–${temperatureText(thermal.max_c)}` : '');
+    const active = values === undefined ? '网页额外补偿关闭' : calibration.bias_active
+      ? source + ' ' + values + ' °/s' + condition
+      : mode ? '网页补偿暂停 · 标定模式 ' + mode : '网页补偿暂停 · 旧记录缺少模式';
     el('imu-bias').textContent = fresh ? active + (corrected ? ' · 校正后 ' + corrected + ' °/s' : '') : '';
   }
 
@@ -436,8 +450,10 @@
     }
     plot.setTransform(scale, 0, 0, scale, 0, 0);
     plot.clearRect(0, 0, width, height);
-    const allan = gyroPlot === 'allan';
-    const rows = allan ? (state.report?.allan ?? []).map(row => [Math.log10(row.tau_s), ...row.sigma_deg_s.map(v => v > 0 ? Math.log10(v) : null)]) : state.trace_deg_s;
+    const allan = gyroPlot === 'allan', thermal = gyroPlot === 'temperature';
+    const rows = thermal ? state.temperature_trace_c : allan
+      ? (state.report?.allan ?? []).map(row => [Math.log10(row.tau_s), ...row.sigma_deg_s.map(v => v > 0 ? Math.log10(v) : null)])
+      : state.trace_deg_s;
     const values = rows.flatMap(row => row.slice(1).filter(Number.isFinite));
     plot.font = '10px system-ui';
     plot.fillStyle = '#91afc3';
@@ -454,7 +470,7 @@
     const left = 52, right = width - 12, top = 10, bottom = height - 18;
     const x = v => left + (right - left) * (v - minX) / (maxX - minX);
     const y = v => bottom - (bottom - top) * (v - minY) / (maxY - minY);
-    const colors = ['#64d9f6', '#7fe0ab', '#ffc583'];
+    const colors = thermal ? ['#ffc583'] : ['#64d9f6', '#7fe0ab', '#ffc583'];
     plot.strokeStyle = '#233b4b';
     plot.lineWidth = 1;
     for (let index = 0; index < 4; index++) {
@@ -470,7 +486,7 @@
       plot.textAlign = index === 3 ? 'right' : 'center';
       plot.fillText((allan ? Number((10 ** v).toPrecision(2)) : Number(v.toFixed(1))) + ' s', at, height - 3);
     }
-    for (let axis = 1; axis <= 3; axis++) {
+    for (let axis = 1; axis <= colors.length; axis++) {
       plot.strokeStyle = colors[axis - 1];
       plot.lineWidth = 1.5;
       plot.beginPath();
@@ -483,6 +499,14 @@
       }
       plot.stroke();
     }
+    if (thermal) {
+      plot.fillStyle = colors[0];
+      for (const [t, c] of rows) {
+        plot.beginPath();
+        plot.arc(x(t), y(c), 2, 0, 2 * Math.PI);
+        plot.fill();
+      }
+    }
   }
 
   function renderGyroDialog(details) {
@@ -493,13 +517,22 @@
     el('gyro-state').textContent = labels[state.state] ?? (report?.bias_deg_s ? '标定完成 · 已应用' : '等待采集');
     el('gyro-count').textContent = number.format(state.samples) + ' 样本' + (report?.accepted_samples != null ? ' · 有效 ' + number.format(report.accepted_samples) : '');
     el('gyro-progress').value = state.elapsed_s / state.duration_s;
+    const mode = state.work_mode ?? (state.samples ? null : state.active_work_mode);
+    const temp = state.temperature;
+    const live = temperatureText(details.core_temperature_c);
+    el('gyro-thermal').textContent = (mode == null ? '模式未记录' : `模式 ${mode}`) +
+      ` · 实时 ${live}` +
+      (temp ? ` · 采集 ${temp.first_c.toFixed(2)} → ${temperatureText(temp.last_c)} · 范围 ${temp.min_c.toFixed(2)}–${temperatureText(temp.max_c)}`
+        : state.samples > 0 ? ' · 本次暂无温度记录' : '');
     el('close-gyro').textContent = busy ? '后台运行' : '关闭';
     el('gyro-duration').disabled = busy;
-    el('start-gyro').disabled = busy || gyroRequest || !imu;
+    el('start-gyro').disabled = busy || gyroRequest || !imu || state.active_work_mode == null;
     el('stop-gyro').disabled = !busy || gyroRequest;
     el('clear-gyro').disabled = busy || gyroRequest || (state.samples === 0 && !report && state.state !== 'stopped');
+    el('save-gyro').disabled = busy || gyroRequest || state.samples === 0;
     el('apply-gyro').hidden = state.candidate_id == null;
-    el('apply-gyro').disabled = gyroRequest;
+    const sameMode = state.work_mode != null && state.work_mode === state.active_work_mode;
+    el('apply-gyro').disabled = gyroRequest || !sameMode;
     gyroCandidate = state.candidate_id;
     const showBias = report?.bias_deg_s ?? null;
     ['x', 'y', 'z'].forEach((axis, i) => {
@@ -509,11 +542,16 @@
       el('gyro-' + axis + '-note').textContent = showBias ? (arw == null ? '静止零偏' : 'ARW ' + arw.toFixed(2) + ' °/√h') : '实时角速度';
     });
     el('gyro-allan').disabled = !report?.allan?.length;
-    if (el('gyro-allan').disabled) gyroPlot = 'trace';
+    el('gyro-temperature').disabled = !temp;
+    if ((gyroPlot === 'allan' && el('gyro-allan').disabled) ||
+        (gyroPlot === 'temperature' && el('gyro-temperature').disabled)) gyroPlot = 'trace';
     el('gyro-allan').setAttribute('aria-pressed', gyroPlot === 'allan');
     el('gyro-trace').setAttribute('aria-pressed', gyroPlot === 'trace');
+    el('gyro-temperature').setAttribute('aria-pressed', gyroPlot === 'temperature');
     el('gyro-hint').textContent = gyroNotice || (state.state === 'stopped' ? '曲线已保留，可清除记录后重新采集。' : !imu && !showBias ? '等待新的 IMU 数据。' : busy ? '可关闭弹窗，后台继续采集。' :
-      state.candidate_id ? '确认后把本次零偏用于当前网页。' : '采集结束后可预览结果，再确认应用到当前网页。');
+      state.candidate_id ? (sameMode ? '确认后在当前模式使用本次零偏。' :
+        state.work_mode == null ? '旧记录缺少工作模式，可保存后重新标定。' : `切回模式 ${state.work_mode} 后可应用本次零偏。`) :
+      state.active_work_mode == null ? '等待雷达工作模式回读。' : '采集结束后可预览结果，再确认应用到当前网页。');
     drawGyroChart(state);
   }
 
@@ -539,11 +577,13 @@
     el('apply-gyro').disabled = true;
     el('stop-gyro').disabled = true;
     el('clear-gyro').disabled = true;
+    el('save-gyro').disabled = true;
     try {
-      await requestJson(path, data);
+      const result = await requestJson(path, data);
       if (path.endsWith('/apply-calibration')) gyroToast('标定已应用到当前网页。');
       if (path.endsWith('/stop-calibration')) gyroToast('采集已停止。');
       if (path.endsWith('/clear-calibration')) gyroToast('标定记录已清除。');
+      if (path.endsWith('/save-calibration')) gyroNotice = '已保存 · ' + result.path;
     } catch (error) {
       gyroNotice = error.message;
     } finally {
@@ -917,7 +957,8 @@
       const fresh = imu?.age_ms != null && imu.age_ms < 500;
       el('imu-status').textContent = fresh ? `CRC32 通过 · 加速度模长 ${Math.hypot(...imu.acc_m_s2).toFixed(2)} m/s²` : '等待新的 IMU 数据';
       el('imu-data').textContent = fresh ? `加速度 ${imu.acc_m_s2.map(v => v.toFixed(2)).join(' / ')} m/s² · 原始角速度 ${imu.gyro_deg_s.map(v => v.toFixed(1)).join(' / ')} °/s` : '';
-      showGyroCalibration(state.gyro_calibration, imu);
+      el('core-temp').textContent = temperatureText(state.core_temperature_c);
+      showGyroCalibration(state.gyro_calibration, imu, state.core_temperature_c);
       const vibration = scanBusy || reboot ? null : imu?.vibration_m_s2;
       el('vibration').textContent = vibration == null ? '—' : vibration.toFixed(3);
       showHeading();
@@ -986,6 +1027,7 @@
       showGyroCalibration(null, null);
       showHeading();
       el('vibration').textContent = '—';
+      el('core-temp').textContent = '—';
       ratesFrom = undefined;
       for (const id of ['mbps', 'cloud-rate', 'imu-rate', 'point-rate', 'valid-rate']) el(id).textContent = '—';
       el('status').classList.remove('live');
@@ -1344,11 +1386,13 @@
   };
   el('stop-gyro').onclick = () => gyroAction('/api/imu/stop-calibration', {});
   el('clear-gyro').onclick = () => gyroAction('/api/imu/clear-calibration', {});
+  el('save-gyro').onclick = () => gyroAction('/api/imu/save-calibration', {});
   el('apply-gyro').onclick = () => {
     if (gyroCandidate !== null) gyroAction('/api/imu/apply-calibration', {candidate_id: gyroCandidate});
   };
   el('gyro-trace').onclick = () => { gyroPlot = 'trace'; if (gyroDetails) renderGyroDialog(gyroDetails); };
   el('gyro-allan').onclick = () => { gyroPlot = 'allan'; if (gyroDetails) renderGyroDialog(gyroDetails); };
+  el('gyro-temperature').onclick = () => { gyroPlot = 'temperature'; if (gyroDetails) renderGyroDialog(gyroDetails); };
   setInterval(refreshGyroDialog, 450);
   el('point-window').onchange = () => changePointWindow();
   const accumulationInput = el('accumulation-seconds');
