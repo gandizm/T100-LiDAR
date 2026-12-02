@@ -1,11 +1,4 @@
-.venv/
+/build/
+/install/
+/log/
 __pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/
-recordings/
-.DS_Store
-preview/
-output/
-.playwright-cli/
