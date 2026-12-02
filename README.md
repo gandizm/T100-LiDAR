@@ -33,7 +33,7 @@ ros2 launch livox_ros_driver2 msg_MID360_launch.py
 
 ## 下游接口
 
-- `/livox/lidar` 默认是官方 `livox_ros_driver2/msg/CustomMsg`，也可用 `xfer_format:=0` 选择 `sensor_msgs/msg/PointCloud2`。默认约 10 Hz、坐标系 `livox_frame`。Agras 的已识别零反射 200 m 方向占位默认转为零 XYZ，保留时标、点槽及标签。`preserve_agras_markers:=true` 可保留原始方向坐标。
+- `/livox/lidar` 默认是官方 `livox_ros_driver2/msg/CustomMsg`，也可用 `xfer_format:=0` 选择 `sensor_msgs/msg/PointCloud2`。默认约 10 Hz、坐标系 `livox_frame`。Agras 输入将台架确认会在近场地图形成 200 m 点壳的两组点转换为零 XYZ，保留点槽、时间、强度和标签。研究原始数据可加 `preserve_agras_markers:=true`。[筛选条件与回放对照](https://github.com/gandizm/T100-LiDAR/blob/research/evidence/official-driver-ros2.md)
 - `/livox/imu` 为 `sensor_msgs/msg/Imu`。官方发布路径以 rad/s 输出角速度、以 g 输出加速度；静止加速度模长约为 1。需要 SI 的下游可乘一次 9.80665。
 - 官方 HAP、AVIA2、MID-360S/L、混合设备和 ROS 1 启动文件保留上游配置。Agras 适配覆盖单台雷达的 ROS 2 入口；其他设备的协议能力、安装外参和时间源仍需按对应型号核对。裸启动组件的 `agras` 参数默认为 false，MID-360 的两个 ROS 2 launch 显式选用 Agras。
 

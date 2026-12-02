@@ -1,5 +1,6 @@
 """Exercise the installed Humble driver through its public UDP and ROS interfaces."""
 
+import math
 import os
 import signal
 import socket
@@ -20,11 +21,35 @@ LIDAR = "127.0.0.2"
 UTC_NS = 1_700_000_000_000_000_000
 PACKET_PERIOD_NS = 10_000_000
 POINT_PERIOD_NS = 25_000
+# (XYZ in mm, reflectivity, tag, whether the default input zeros XYZ)
+DIRECTION_CASES = (
+    ((199996, 0, 0), 1, 0x47, True),
+    ((-200000, 0, 0), 32, 0x87, True),
+    ((120000, 160000, 0), 2, 0xC7, True),
+    ((0, -199995, 0), 1, 0x47, False),
+    ((0, 0, 200001), 2, 0x87, False),
+    ((200000, 0, 0), 33, 0xC7, False),
+    ((0, 200000, 0), 25, 0x46, False),
+    ((510, 740, 200), 1, 0x47, False),
+    ((340, -2000, 70), 16, 0x87, False),
+    ((-5100, 70, 80), 32, 0xC7, False),
+    ((199990, 0, 0), 0, 0x20, True),
+    ((0, 200010, 0), 0, 0x47, True),
+    ((0, 0, 200011), 0, 0x87, False),
+    ((199989, 0, 0), 0, 0xC7, False),
+)
+
+
+def point_cases(marker):
+    normal = [((marker * 1000, line * 250, -500), 40 + line, 16, False)
+              for line in range(4)]
+    return normal + list(DIRECTION_CASES)
 
 
 def packet(kind, clock, stamp, sequence, count, payload):
     header = bytearray(36)
-    struct.pack_into("<BHHHH", header, 0, 1, 36 + len(payload), 1000, count, sequence)
+    span_ticks = count * POINT_PERIOD_NS // 100 if kind == 1 else 1000
+    struct.pack_into("<BHHHH", header, 0, 1, 36 + len(payload), span_ticks, count, sequence)
     header[10:12] = bytes((kind, clock))
     struct.pack_into("<Q", header, 28, stamp)
     struct.pack_into("<I", header, 24, zlib.crc32(header[28:] + payload))
@@ -35,11 +60,12 @@ def timestamp(message):
     return message.header.stamp.sec * 10**9 + message.header.stamp.nanosec
 
 
-def exercise(launch):
+def exercise(launch, preserve_markers):
     node = rclpy.create_node("agras_loopback_test")
     counts = {1: [0, 0], 0: [0, 0]}
     synced_stamps = set()
     start_wall = time.time_ns()
+    case_count = len(point_cases(1))
 
     def check_stamp(clock, stamp):
         if clock == 1:
@@ -49,16 +75,20 @@ def exercise(launch):
 
     def on_cloud(msg):
         assert msg.header.frame_id == "livox_frame" and msg.timebase == timestamp(msg)
-        assert msg.point_num == len(msg.points) and msg.point_num and msg.point_num % 4 == 0
+        assert msg.point_num == len(msg.points) and msg.point_num and msg.point_num % case_count == 0
         clocks = set()
-        for first in range(0, msg.point_num, 4):
-            points = msg.points[first:first + 4]
+        for first in range(0, msg.point_num, case_count):
+            points = msg.points[first:first + case_count]
             assert points[0].x in (1.0, 2.0)
             clocks.add(int(points[0].x == 1.0))
-            for line, point in enumerate(points):
-                assert (point.x, point.y, point.z) == (points[0].x, line * .25, -.5)
-                assert (point.line, point.tag, point.reflectivity) == (line, 16, 40 + line)
-                assert point.offset_time - points[0].offset_time == line * POINT_PERIOD_NS
+            for i, (xyz, reflectivity, tag, masked) in enumerate(point_cases(int(points[0].x))):
+                point = points[i]
+                expected = (0, 0, 0) if masked and not preserve_markers else xyz
+                actual = (point.x, point.y, point.z)
+                assert all(math.isclose(m, mm / 1000, rel_tol=0, abs_tol=2e-5)
+                           for m, mm in zip(actual, expected)), (i, actual, expected)
+                assert (point.line, point.tag, point.reflectivity) == (i % 4, tag, reflectivity)
+                assert (point.offset_time - points[0].offset_time) % 2**32 == i * POINT_PERIOD_NS
         # Upstream can finish a partial frame across clock domains.
         if len(clocks) == 1:
             clock = clocks.pop()
@@ -86,8 +116,8 @@ def exercise(launch):
             tx.bind((LIDAR, 0))
             for clock in (1, 0):
                 marker = 1 if clock == 1 else 2
-                body = b"".join(struct.pack("<iiiBB", marker * 1000, i * 250, -500, 40 + i, 16)
-                                for i in range(4))
+                body = b"".join(struct.pack("<iiiBB", *xyz, reflectivity, tag)
+                                for xyz, reflectivity, tag, _ in point_cases(marker))
                 imu = struct.pack("<6f", marker, -.5, .125, .25, -.75, 1.)
                 deadline = time.monotonic() + 15
                 sequence, next_send = 0, time.monotonic()
@@ -98,22 +128,24 @@ def exercise(launch):
                         stamp = (UTC_NS if clock else 7_000_000_000) + sequence * PACKET_PERIOD_NS
                         if clock:
                             synced_stamps.add(stamp)
-                        tx.sendto(packet(1, clock, stamp, sequence, 4, body), (HOST, 60001))
+                        tx.sendto(packet(1, clock, stamp, sequence, case_count, body), (HOST, 60001))
                         tx.sendto(packet(0, clock, stamp, sequence, 1, imu), (HOST, 60003))
                         sequence += 1
                         next_send = now + .01
                     rclpy.spin_once(node, timeout_sec=.005)
-        print("ROS frames and IMUs received by clock type:", counts)
+        print(f"preserve_agras_markers={preserve_markers}: ROS frames and IMUs by clock type: {counts}")
     finally:
         node.destroy_node()
 
 
-def main():
+def run_driver(preserve_markers):
     with tempfile.TemporaryDirectory() as temp:
         os.environ.update(ROS_LOCALHOST_ONLY="1", ROS_LOG_DIR=temp)
         os.environ.setdefault("ROS_DOMAIN_ID", str(20 + os.getpid() % 70))
         command = ["ros2", "launch", "livox_ros_driver2", "msg_MID360_launch.py",
                    "passive:=true", f"bind_ip:={HOST}", f"device_ip:={LIDAR}"]
+        if preserve_markers:
+            command.append("preserve_agras_markers:=true")
         log = Path(temp, "launch.log")
         rclpy.init()
         try:
@@ -121,7 +153,7 @@ def main():
                 proc = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT,
                                         start_new_session=True)
                 try:
-                    exercise(proc)
+                    exercise(proc, preserve_markers)
                 finally:
                     if proc.poll() is None:
                         proc.send_signal(signal.SIGINT)
@@ -142,4 +174,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    for preserve_markers in (False, True):
+        run_driver(preserve_markers)

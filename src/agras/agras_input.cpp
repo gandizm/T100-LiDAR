@@ -59,12 +59,19 @@ uint32_t ImuChecksum(const uint8_t* data, size_t size) {
 
 void NormalizeDirections(uint8_t* record, uint16_t count) {
   for (unsigned i = 0; i < count; ++i, record += kPointBytes) {
-    if (record[12] != 0) continue;
+    const uint8_t reflectivity = record[12];
+    const uint8_t tag = record[13];
+    const bool shell_tag = tag == 0x47 || tag == 0x87 || tag == 0xc7;
+    if (reflectivity != 0 && (reflectivity > 32 || !shell_tag)) continue;
+
     int32_t xyz[3];
     std::memcpy(xyz, record, sizeof(xyz));
     const double x = xyz[0], y = xyz[1], z = xyz[2];
     const double mm2 = x*x + y*y + z*z;
-    if (mm2 >= 199990.0 * 199990.0 && mm2 <= 200010.0 * 200010.0) {
+    // The measured positive-intensity shell occupies a narrower range than zero returns.
+    const double min_mm = reflectivity == 0 ? 199990.0 : 199996.0;
+    const double max_mm = reflectivity == 0 ? 200010.0 : 200000.0;
+    if (mm2 >= min_mm * min_mm && mm2 <= max_mm * max_mm) {
       std::memset(record, 0, sizeof(xyz));
     }
   }
