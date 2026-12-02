@@ -1,6 +1,6 @@
 # 在 ROS 2 里使用这份官方驱动的 Agras 移植
 
-包名为 `livox_ros_driver2`。本仓库从官方提交 `21445540f0d100dc86a7e6df312dd70bbdb4afdf` 派生。Agras 的控制与 UDP 收包位于 `src/agras`，点与 IMU 使用官方回调、组帧、队列和 ROS 消息发布器。普通 MID-360 仍可使用官方 SDK2 输入。
+包名为 `livox_ros_driver2`。本仓库从官方提交 `21445540f0d100dc86a7e6df312dd70bbdb4afdf` 派生。SDK2 在 Agras 地址上负责发现、控制和 UDP 收包。ROS 使用 SDK2 原有回调，以及 Livox 驱动的组帧、队列和发布器。项目也提供独立的 Linux SDK2 安装。[原有调用与 Agras 的对应](SDK2.zh-CN.md)
 
 ## 启动与查看
 
