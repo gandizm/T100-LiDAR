@@ -1,91 +1,67 @@
-# 自己在 ROS 2 里用 Agras
+# 在 ROS 2 里使用这份官方驱动的 Agras 移植
 
-本指南适用于 Ubuntu 22.04 / ROS 2 Humble，在编译好的工作区中开始。下文的主接口也可以从已有 MID-360 项目订阅。X16 上的额外显示和算法话题列在末尾。
+包名为 `livox_ros_driver2`。本仓库从官方提交 `21445540f0d100dc86a7e6df312dd70bbdb4afdf` 派生。Agras 的控制与 UDP 收包位于 `src/agras`，点与 IMU 使用官方回调、组帧、队列和 ROS 消息发布器。普通 MID-360 仍可使用官方 SDK2 输入。
 
-## 两个终端入门
+## 启动与查看
 
-每个新终端先执行 `source ~/agras_ws/install/setup.bash`。这会让 ROS 找到本工作区的驱动、消息类型和依赖。先确认当前 shell 找到的包和正在运行的节点：
+在 X16 的普通交互 Bash 中，Humble 和 `~/agras_ws/install` 已自动加载。其他机器、新的后台脚本或尚未加载环境的终端可以显式运行下面第一行。先看节点列表；已经有驱动时直接使用后面的订阅命令。
 
 ```bash
+source ~/agras_ws/install/setup.bash
 ros2 pkg prefix livox_ros_driver2
 ros2 node list
 ```
 
-若 `/livox_lidar_publisher` 已在运行，直接进入第二个终端观察。需要新启动驱动时，在第一个终端运行：
+从没有驱动的状态开始：
 
 ```bash
+# 给 FAST-LIO 等算法发布官方 CustomMsg 及 IMU
 ros2 launch livox_ros_driver2 msg_MID360_launch.py
 ```
 
-第二个终端中逐条执行以下命令。持续统计的命令用 Ctrl+C 结束，另一个终端的驱动会继续运行。
+另开终端观察；持续运行的 `hz` 用 Ctrl+C 结束。
 
 ```bash
-source ~/agras_ws/install/setup.bash
-ros2 node info /livox_lidar_publisher
 ros2 topic list -t
 ros2 topic info -v /livox/lidar
-ros2 interface show livox_ros_driver2/msg/CustomMsg
-ros2 interface show livox_ros_driver2/msg/CustomPoint
 ros2 topic echo /livox/lidar --once --field point_num
 ros2 topic echo /livox/imu --once --field linear_acceleration
-ros2 topic hz /livox/lidar
 ros2 topic hz /livox/imu
 ```
 
-`topic info -v` 显示哪一个节点发布、哪一个节点在听、两端选了什么 QoS。`topic hz` 统计本终端实际收到的消息频率；点云的 10 Hz 是每秒约十批，`point_num` 才是这一批里有多少点槽。上面的 `point_num` 示例适用于 CustomMsg；PointCloud2 的单行点数看 `width`。
-
-## 手动开 RViz
-
-**单独观察一台雷达。** 在 Ubuntu 图形桌面终端、当前驱动没有占用 UDP 数据端口时运行：
-
-```bash
-source ~/agras_ws/install/setup.bash
-ros2 launch livox_ros_driver2 rviz_MID360_launch.py
-```
-
-这个入口同时启动 PointCloud2 格式的驱动和原生 RViz。若要亲手配一遍，在一个终端运行 `ros2 launch livox_ros_driver2 msg_MID360_launch.py xfer_format:=0`，另一个终端运行 `rviz2`。在左侧 **Global Options → Fixed Frame** 填 `livox_frame`；点 **Add → PointCloud2**，设置 **Topic** 为 `/livox/lidar`，**Decay Time** 为 `0`。设为 `1` 则显示最近一秒累积的点。只开窗口而不再启动驱动可使用随包配置：
-
-```bash
-rviz2 -d "$(ros2 pkg prefix --share livox_ros_driver2)/config/display_point_cloud_ROS2.rviz"
-```
-
-**同时运行 FAST-LIO。** 保持驱动的默认 `xfer_format:=1`，让算法直接订阅 `/livox/lidar`（CustomMsg）和 `/livox/imu`。另起 `rviz2`，将 Fixed Frame 设为 `camera_init`，添加 **PointCloud2 → /cloud_registered**、**Odometry → /Odometry** 及 **Path → /path**。原生 PointCloud2 显示器只接受 `sensor_msgs/msg/PointCloud2`；要同时看 CustomMsg 的原始点，可以使用转换节点。X16 实训机已提供 `/agras/raw_points` 供此用途，固定坐标系为 `livox_frame`。每个窗口都可以左键拖动旋转、中键平移、滚轮缩放。
-
-## 消息和时间
-
-| 项目 | 默认行为与兼容细节 |
+| 数据 | 在 X16 上的使用 |
 | --- | --- |
-| 包、节点、坐标系 | 包 `livox_ros_driver2`，节点 `/livox_lidar_publisher`，传感器坐标系 `livox_frame`。使用工作区 overlay 后，`ros2 pkg prefix` 应指向这份安装。 |
-| 点云 CustomMsg | `header.stamp`、`timebase` 是一批首点时标，`offset_time` 为各点相对首点的纳秒数。绝对点时刻为 `timebase + offset_time`。位置单位 m，`reflectivity`、`tag` 来自原始槽，`line` 按包内序号模 4 映射，与所对照的官方解码路径一致。 |
-| 点云 PointCloud2 | `xfer_format:=0` 发布于同一个 `/livox/lidar`。每点 26 B，字段 `x/y/z/intensity` 为 float32、`tag/line` 为 uint8、绝对 `timestamp` 为 float64 纳秒。长纪元下 double 不能精确表示每一个纳秒。 |
-| 无回波 | 官方 ROS 发布器逐槽发布。在官方普通 MID-360 室内与室外样本中都观察到全零 XYZ，所查段均无 200 m 标记。Agras 的零反射槽若半径落在 200 m ±1 cm，默认把 XYZ 归零。保留其余字段、点槽总数、顺序与时间；范围外的点以及非零反射率的点保持原值。这个识别规则来自 Agras 实测。用 `preserve_agras_markers:=true` 可重现原始坐标。 |
-| IMU | `sensor_msgs/msg/Imu`，角速度 rad/s；加速度默认 g。官方驱动把包内加速度直接赋给 ROS 字段。需要标准 SI 加速度时，启动传 `imu_accel_unit:=m_s2`，驱动乘一次 9.80665。算法如已自行换算请避免重复换算。六轴 IMU 没有姿态解算，Agras 驱动用 `orientation_covariance[0]=-1` 标示。 |
-| 采集时钟 | PTP/GPS 稳定时采用设备包时间。类型 0 使用共同主机偏移保留点云与 IMU 的相对设备时间；官方零售驱动在未同步时取主机接收时刻。设备授时纪元跳变或热重启后，等时钟稳定再重开驱动/录包。 |
-| 主要边界 | 已对齐单雷达 Linux ROS 2 常用话题、消息、启动方式与 IMU 默认数值。Agras 的控制口与数据端口、设备发现、配置 UID、扫描工况、可用 IMU 频率由 Agras 固件决定。直接调用 Livox-SDK2 或依赖官方设备 JSON、多雷达发现的项目需单独适配。机器人自身的外参和运动精度仍须用实际安装验证。 |
+| `/livox/lidar` | `msg_MID360_launch.py` 默认 CustomMsg，约 10 Hz；XYZ 单位为米。绝对点时标为 `timebase + offset_time`（ns）。 |
+| `/livox/imu` | `sensor_msgs/msg/Imu`。角速度 rad/s，加速度为原厂发布器的 g 值；静止时模长约 1。需要 SI 单位的下游自行乘一次 9.80665。 |
+| `/agras/raw_points` | X16 显示转换器从 CustomMsg 转出的一批有效 XYZ，标准 PointCloud2，固定坐标系 `livox_frame`。 |
+| `/cloud_registered`、`/Odometry`、`/path` | 来自本机 FAST-LIO。配准点、位姿及轨迹使用 `camera_init` 参考系。查看发布者可用 `ros2 topic info -v /cloud_registered`。 |
 
-官方发布代码可分别核对 IMU 取值、点数据解包和最终 ROS 消息赋值。[Livox SDK 数据到驱动](https://github.com/Livox-SDK/livox_ros_driver2/blob/21445540f0d100dc86a7e6df312dd70bbdb4afdf/src/comm/pub_handler.cpp#L119) · [官方 ROS IMU 消息](https://github.com/Livox-SDK/livox_ros_driver2/blob/21445540f0d100dc86a7e6df312dd70bbdb4afdf/src/lddc.cpp#L493) · [Livox 官方室内、室外样本](https://www.livoxtech.com/mid-360/downloads) · [Agras 上游的无回波说明](https://github.com/AkiyamaYukina/mid360_agras_t100_lidar_driver/blob/2669053d7fb615bfea22bc39a3a37c83edb14f54/docs/protocol.en.md#L74)
+`rviz_MID360_launch.py` 会新开驱动和 RViz，适合只使用 PointCloud2 的情形。先停已有驱动再启动。单独在已有演示上练习显示设置，运行 `rviz2` 即可。
 
-## 查看启动参数和录包
+## 手动操作 RViz
 
-```bash
-ros2 launch livox_ros_driver2 msg_MID360_launch.py --show-args
-ros2 param get /livox_lidar_publisher imu_accel_unit
-ros2 param get /livox_lidar_publisher unlock_360
-ros2 param get /livox_lidar_publisher set_work_mode_1
-```
+1. 看原始单帧：将 **Global Options → Fixed Frame** 设为 `livox_frame`，点 **Add → By topic**，展开 `/agras/raw_points` 并选 **PointCloud2**，将 **Decay Time** 设为 0。
+2. 看 FAST-LIO：将 Fixed Frame 设为 `camera_init`，点 **Add → By topic**，展开 `/cloud_registered` 选 **PointCloud2**。将 Decay Time 改成 3，可以看到最近三秒配准帧。再用相同方法给 `/Odometry` 添加 **Odometry**，给 `/path` 添加 **Path**。
+3. 如果按 **By display type** 添加，显示项起初可能没有订阅话题。出现 `Error subscribing: Empty topic name` 时，双击显示项自身的 **Topic** 行右侧空白格，输入话题并按回车；若自动补全仍在编辑框，再按回车或 Tab 提交。红色 **Status → Topic** 只是错误详情。用 `ros2 node info /rviz` 能看到此窗口实际订阅的端点。
+4. 官方 RViz 启动入口选择 PointCloud2 时，直接显示 `/livox/lidar`、固定坐标系 `livox_frame`。同一 ROS domain 和同一雷达专口同时只启动一套驱动。
 
-这些参数反映启动设置。设备覆盖范围可用点包节拍、原裁切扇区内的方向槽和有效回波独立验收。`unlock_360:=false`、`set_work_mode_1:=false` 的含义是启动时跳过对应操作；`passive:=true` 优先于所有设备控制选项。[设备实证与 ROI 分项试验](https://github.com/gandizm/T100-LiDAR/blob/research/topics/scanning.md)
+X16 的两个专用预设可通过 `~/agras_ws/demo/rviz/show raw` 和 `~/agras_ws/demo/rviz/show map` 在该机的实体显示器打开。
 
-需要离线复现时，在驱动运行期间录两条标准话题。用 Ctrl+C 结束录制；在独立 ROS domain 回放，可避免和正在直播的同名话题混在一起。查看回放的终端也使用同一个 domain。
+## 拔插、时标和 Agras 启动设置
+
+官方发布路径按每个点包或 IMU 包的时间类型取时间。类型 0 使用当时主机系统的时刻，PTP/GPS 类型使用设备包头的时刻；原本同步过的雷达重新上电并发回类型 0 时，新数据继续经官方路径发布。这是上游时间策略。主机收包延迟、主机与 PTP/GPS 的时间尺度差、切换处的帧边界都会影响结果。需要做 SLAM 精度评估或跨传感器回放时，选用授时已稳定且不跨重启的记录段。[官方包接收与时标](https://github.com/Livox-SDK/livox_ros_driver2/blob/21445540f0d100dc86a7e6df312dd70bbdb4afdf/src/comm/pub_handler.cpp#L98) · [官方 ROS 发布代码](https://github.com/Livox-SDK/livox_ros_driver2/blob/21445540f0d100dc86a7e6df312dd70bbdb4afdf/src/lddc.cpp)
+
+Agras 接线和启动控制沿用本机已实测的独立协议。普通启动时，适配器发现可应答设备后显式写 ROI 0 并核实工作状态 1。重上电后，若先在无数据时失去控制应答、后又重新取得应答，则再次应用。测量接收独立于控制状态。仅观察时可传 `passive:=true`；它关闭 Agras 控制发送，不影响官方发布路径。Agras 的零反射 200 m ±1 cm 无回波方向占位在输入侧转换为零 XYZ，其余点字段保留；研究原始占位可用 `preserve_agras_markers:=true`。零售 SDK2 的原生路径由 `agras:=false` 选择，使用设备对应的官方网络配置。Agras 的设备控制协议与零售硬件电气接口仍然不同。
+
+## 录包与回放
+
+在 X16 隔离复测中，把同一套 SDK 输入按同一顺序喂给纯官方动态库和这份移植版：两者在时钟类型切换或长间断时都继续发布，也都可能把切换前残留的点拼入边界处的一批。旧基准与新纪元相隔较大时，32 位点内时间偏移可能回绕。类型 0 长间断后还可能短时出现点数很少的追赶批次。正常订阅会恢复；离线融合应分段，精度分析应从新的稳定帧开始。驱动不会替用户清空下游地图或伪造连续的物理时间。
 
 ```bash
 ros2 bag record -o agras_sample /livox/lidar /livox/imu
+# 在上面那个终端按 Ctrl+C 正常结束录制，再执行：
 ros2 bag info agras_sample
-ROS_DOMAIN_ID=42 ros2 bag play agras_sample
+ROS_DOMAIN_ID=42 ROS_LOCALHOST_ONLY=1 ros2 bag play agras_sample
 ```
 
-若最小安装缺少 `ros2 bag`，可安装 `ros-humble-ros2bag` 和 `ros-humble-rosbag2-storage-default-plugins`。
-
-## 实训机上的其他话题
-
-`/agras/raw_points` 来自 RViz 转换节点，仍是雷达坐标系的单帧。`/cloud_registered`、`/Odometry` 和 `/path` 来自 FAST-LIO 的配准和积分；只有启动对应算法才会出现输出。ROS 自身的 `/rosout` 和 `/parameter_events` 分别用于日志和参数事件。接入已有 MID-360 项目时，从两条传感器话题开始；借助 `ros2 node info` 或 `ros2 topic info -v` 检查实际连接。
+在另一个同为 domain 42 的终端中订阅回放。示例录包位于 X16 的 `~/agras_ws/demo/bags/fullview_20261202_225449`，是先前驱动版本留下的标准 ROS 消息。学习 ROS 命令可直接使用；比对驱动的实际时标、发布和性能时请记录产生数据的驱动版本。

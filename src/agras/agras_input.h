@@ -1,0 +1,52 @@
+// Copyright (c) 2026 gandizm. Agras adapter: see LICENSE for non-commercial terms.
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include "livox_lidar_def.h"
+
+namespace livox_ros {
+
+struct AgrasOptions {
+  std::string device_ip = "192.168.1.10";
+  std::string bind_ip = "0.0.0.0";
+  bool passive = false;
+  bool unlock_360 = true;
+  bool set_work_mode_1 = true;
+  bool preserve_agras_markers = false;
+};
+
+// Agras Ethernet transport. Decoding, time selection, framing and ROS publication
+// are performed by the upstream Livox callback passed to this constructor.
+class AgrasInput {
+ public:
+  using Callback = std::function<void(uint32_t, LivoxLidarEthernetPacket*)>;
+  AgrasInput(const AgrasOptions& options, Callback callback);
+  ~AgrasInput();
+  void Start();
+  void Stop();
+
+ private:
+  void Receive();
+  void MonitorDevice();
+  bool ValidPacket(uint8_t* datagram, size_t size, bool imu) const;
+
+  AgrasOptions options_;
+  Callback callback_;
+  uint32_t device_addr_;
+  int points_ = -1;
+  int imu_ = -1;
+  int control_ = -1;
+  std::atomic<bool> running_{false};
+  std::atomic<uint64_t> received_{0};
+  std::thread rx_thread_;
+  std::thread control_thread_;
+  std::mutex wait_mutex_;
+  std::condition_variable wake_;
+};
+}  // namespace livox_ros

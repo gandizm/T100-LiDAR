@@ -19,7 +19,7 @@ jobs:
           source /opt/ros/humble/setup.bash
           rosdep update
           rosdep install --rosdistro humble --from-paths . --ignore-src -r -y
-      - name: Build the native T100 Livox-compatible driver
+      - name: Build the Livox driver with Agras input
         shell: bash
         run: |
           source /opt/ros/humble/setup.bash
@@ -27,3 +27,12 @@ jobs:
             --base-paths . \
             --build-base build/ros2 \
             --install-base install/ros2
+      - name: Test late Agras input and clock changes over loopback
+        shell: bash
+        timeout-minutes: 2
+        env:
+          ROS_DOMAIN_ID: "71"
+        run: |
+          source /opt/ros/humble/setup.bash
+          source install/ros2/setup.bash
+          python3 tests/agras_loopback.py
