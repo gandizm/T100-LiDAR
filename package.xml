@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>livox_ros_driver2</name>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
   <description>
     T100 Ethernet/UDP driver publishing the Livox ROS Driver2 CustomMsg and IMU
     interfaces for compatible ROS2 SLAM consumers.
@@ -22,6 +22,8 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>rviz_default_plugins</exec_depend>
 
   <member_of_group>rosidl_interface_packages</member_of_group>
 

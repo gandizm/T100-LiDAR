@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -47,6 +48,12 @@ constexpr size_t kPointRecordSize = 14;
 constexpr size_t kImuPacketSize = 60;
 constexpr uint64_t kNsPerSecond = 1000000000ULL;
 constexpr double kGravity = 9.80665;
+// Agras no-return direction markers occupy a 200 m shell (XYZ is quantized to mm).
+constexpr double kMarkerMinM = 199.99;
+constexpr double kMarkerMaxM = 200.01;
+constexpr uint32_t kRoiEnableUid = 0x00010023;
+constexpr uint32_t kTargetStateKey = 3;
+constexpr uint32_t kActualStateKey = 0x80000000;
 
 uint16_t readU16(const uint8_t *p)
 {
@@ -167,6 +174,13 @@ struct ControlReply
   uint8_t receiver{0};
   uint8_t flags{0};
   std::vector<uint8_t> payload;
+};
+
+struct ScanStartupChanges
+{
+  std::optional<uint8_t> previous_roi;
+  std::optional<uint8_t> previous_target;
+  bool sampling_attempted{false};
 };
 
 bool decodeControlFrame(const uint8_t *data, size_t size, ControlReply &reply)
@@ -339,6 +353,15 @@ public:
     lidar_topic_ = declare_parameter<std::string>("lidar_topic", "/livox/lidar");
     imu_topic_ = declare_parameter<std::string>("imu_topic", "/livox/imu");
     xfer_format_ = declare_parameter<int>("xfer_format", 1);
+    preserve_agras_markers_ = declare_parameter<bool>("preserve_agras_markers", false);
+    const auto accel_unit = declare_parameter<std::string>("imu_accel_unit", "g");
+    if (accel_unit != "g" && accel_unit != "m_s2") {
+      throw std::runtime_error("imu_accel_unit must be g (Livox driver units) or m_s2 (SI)");
+    }
+    accel_scale_ = accel_unit == "g" ? 1.0 : kGravity;
+    const bool passive = declare_parameter<bool>("passive", false);
+    unlock_360_ = declare_parameter<bool>("unlock_360", true);
+    set_work_mode_1_ = declare_parameter<bool>("set_work_mode_1", true);
     auto_configure_destinations_ =
       declare_parameter<bool>("auto_configure_destinations", false);
     restore_destinations_on_exit_ =
@@ -350,6 +373,13 @@ public:
       declare_parameter<int64_t>("point_interval_fallback_ns", 0);
     max_buffer_points_ =
       declare_parameter<int>("max_buffer_points", 500000);
+
+    if (passive) {
+      auto_configure_destinations_ = false;
+      auto_start_ = false;
+      unlock_360_ = false;
+      set_work_mode_1_ = false;
+    }
 
     if (device_ip_.empty()) {
       throw std::runtime_error("set device_ip to the T100 IPv4 address");
@@ -388,16 +418,13 @@ public:
     imu_pub_ = create_publisher<sensor_msgs::msg::Imu>(
       imu_topic_, rclcpp::QoS(rclcpp::KeepLast(10)).reliable());
 
+    ScanStartupChanges scan_changes;
     try {
       openSockets();
       if (auto_configure_destinations_) {
         configureDestinations();
       }
-      if (auto_start_) {
-        sampling_start_attempted_ = true;
-        startSampling();
-        sampling_started_ = true;
-      }
+      configureScan(scan_changes);
 
       running_.store(true);
       point_thread_ = std::thread(&T100LivoxCompatNode::pointReceiveLoop, this);
@@ -414,13 +441,13 @@ public:
         lidar_topic_.c_str(), xfer_format_ == 1 ? "CustomMsg" : "PointCloud2");
       RCLCPP_INFO(
         get_logger(),
-        "Publishing Livox-compatible CustomMsg/IMU. T100 time_interval is converted with "
-        "the MID-360 driver formula: point_interval_ns = time_interval * 100 / dot_num.");
+        "IMU acceleration unit: %s. Zero-reflectivity 200 m direction markers: %s. "
+        "T100 time_interval is converted with "
+        "the MID-360 driver formula: point_interval_ns = time_interval * 100 / dot_num.",
+        accel_unit.c_str(), preserve_agras_markers_ ? "raw XYZ" : "zero XYZ");
     } catch (...) {
       running_.store(false);
-      if (sampling_start_attempted_) {
-        stopSamplingNoThrow();
-      }
+      rollbackScanNoThrow(scan_changes);
       if (point_thread_.joinable()) {
         point_thread_.join();
       }
@@ -472,7 +499,7 @@ private:
 
   void openSockets()
   {
-    if (auto_configure_destinations_ || auto_start_) {
+    if (unlock_360_ || set_work_mode_1_ || auto_configure_destinations_ || auto_start_) {
       control_fd_ = createBoundSocket(0, 256 * 1024);
     }
     point_fd_ = createBoundSocket(point_port_, 8 * 1024 * 1024);
@@ -651,6 +678,19 @@ private:
     original_destinations_.clear();
   }
 
+  uint8_t readStateByte(uint32_t key)
+  {
+    std::vector<uint8_t> request{1, 0};
+    appendU32(request, key);
+    const auto response = controlRequest(0x32, 0x51, request);
+    if (response.size() != 14 || response[0] != 0 ||
+        readU32(response.data() + 1) != 0 || readU16(response.data() + 5) != 1 ||
+        readU32(response.data() + 7) != key || readU16(response.data() + 11) != 1) {
+      throw std::runtime_error("T100 state response does not match requested key");
+    }
+    return response[13];
+  }
+
   void setTargetState(uint8_t state)
   {
     std::vector<uint8_t> payload{1, 0, 3, 0, 0, 0, 1, 0, state};
@@ -669,13 +709,87 @@ private:
     }
   }
 
-  void startSampling()
+  void waitForModeOne()
   {
-    setTargetState(1);
-    setSamplingEnable(true);
-    const auto response = controlRequest(0x32, 0x51, {1, 0, 3, 0, 0, 0});
-    if (response.size() != 14 || response[0] != 0 || response[13] != 1) {
-      throw std::runtime_error("T100 did not confirm sampling target state");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    uint8_t target;
+    uint8_t actual;
+    do {
+      target = readStateByte(kTargetStateKey);
+      actual = readStateByte(kActualStateKey);
+      if (target == 1 && actual == 1) {
+        RCLCPP_INFO(get_logger(), "Work mode 1 confirmed: target=1, actual=1");
+        return;
+      }
+      // An accepted request can report target=1 but actual=6 during the transition.
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    } while (rclcpp::ok() && std::chrono::steady_clock::now() < deadline);
+    throw std::runtime_error(
+      "T100 did not reach work mode 1: target=" + std::to_string(target) +
+      ", actual=" + std::to_string(actual));
+  }
+
+  void configureScan(ScanStartupChanges &changes)
+  {
+    const bool select_mode = set_work_mode_1_ || auto_start_;
+    uint8_t target = 1;
+    if (select_mode) {
+      target = readStateByte(kTargetStateKey);
+      if (target != 1 && target != 2) {
+        throw std::runtime_error("Unexpected current T100 target state");
+      }
+    }
+    if (unlock_360_) {
+      const auto mask = readParameter(kRoiEnableUid, 1).front();
+      if (mask > 3) {
+        throw std::runtime_error("Unexpected T100 ROI enable mask");
+      }
+      changes.previous_roi = mask;
+      // The startup crop can remain active even when this byte already reads zero.
+      writeParameter(kRoiEnableUid, {0});
+      RCLCPP_INFO(get_logger(), "360-degree ROI unlock requested; roi_en read back 0");
+    }
+    if (target != 1) {
+      changes.previous_target = target;
+      setTargetState(1);
+    }
+    if (auto_start_) {
+      changes.sampling_attempted = true;
+      setSamplingEnable(true);
+      sampling_started_ = true;
+    }
+    if (select_mode) {
+      waitForModeOne();
+    }
+  }
+
+  void rollbackScanNoThrow(const ScanStartupChanges &changes)
+  {
+    if (changes.sampling_attempted) {
+      try {
+        setSamplingEnable(false);
+      } catch (const std::exception &error) {
+        RCLCPP_WARN(get_logger(), "Could not disable T100 sampling: %s", error.what());
+      }
+    }
+    if (changes.previous_target) {
+      try {
+        setTargetState(*changes.previous_target);
+      } catch (const std::exception &error) {
+        RCLCPP_WARN(get_logger(), "Could not restore T100 target state: %s", error.what());
+      }
+    }
+    if (!changes.previous_roi) {
+      return;
+    }
+    if (*changes.previous_roi == 0) {
+      RCLCPP_WARN(get_logger(), "Previous roi_en was zero; the original scan coverage is unknown");
+      return;
+    }
+    try {
+      writeParameter(kRoiEnableUid, {*changes.previous_roi});
+    } catch (const std::exception &error) {
+      RCLCPP_WARN(get_logger(), "Could not restore T100 ROI mask: %s", error.what());
     }
   }
 
@@ -840,6 +954,18 @@ private:
       point.z = static_cast<float>(readI32(record + 8)) / 1000.0F;
       point.reflectivity = record[12];
       point.tag = record[13];
+      if (!preserve_agras_markers_ && point.reflectivity == 0) {
+        const double x = point.x;
+        const double y = point.y;
+        const double z = point.z;
+        const double range_squared = x * x + y * y + z * z;
+        if (range_squared >= kMarkerMinM * kMarkerMinM &&
+            range_squared <= kMarkerMaxM * kMarkerMaxM) {
+          point.x = 0.0F;
+          point.y = 0.0F;
+          point.z = 0.0F;
+        }
+      }
       // Livox ROS Driver2 assigns MID-360 point lines as i % 4.
       point.line = static_cast<uint8_t>(i % 4);
       decoded.push_back(point);
@@ -902,10 +1028,10 @@ private:
     message.angular_velocity.x = gx;
     message.angular_velocity.y = gy;
     message.angular_velocity.z = gz;
-    // T100 protocol documents accelerometer values in g; ROS uses m/s^2.
-    message.linear_acceleration.x = static_cast<double>(ax_g) * kGravity;
-    message.linear_acceleration.y = static_cast<double>(ay_g) * kGravity;
-    message.linear_acceleration.z = static_cast<double>(az_g) * kGravity;
+    // Livox ROS Driver 2 publishes the device's g values directly; SI is opt-in.
+    message.linear_acceleration.x = static_cast<double>(ax_g) * accel_scale_;
+    message.linear_acceleration.y = static_cast<double>(ay_g) * accel_scale_;
+    message.linear_acceleration.z = static_cast<double>(az_g) * accel_scale_;
     imu_pub_->publish(message);
 
     {
@@ -1006,7 +1132,7 @@ private:
     message.height = 1;
     message.width = static_cast<uint32_t>(points.size());
     message.is_bigendian = false;
-    message.is_dense = false;
+    message.is_dense = true;
     message.fields.resize(7);
 
     const std::array<std::string, 7> names{
@@ -1052,6 +1178,8 @@ private:
   std::string frame_id_;
   std::string lidar_topic_;
   std::string imu_topic_;
+  double accel_scale_{1.0};
+  bool preserve_agras_markers_{false};
   int control_port_{60000};
   int point_port_{60001};
   int imu_port_{60003};
@@ -1060,6 +1188,8 @@ private:
   int max_buffer_points_{500000};
   double publish_freq_{10.0};
   int64_t point_interval_fallback_ns_{0};
+  bool unlock_360_{true};
+  bool set_work_mode_1_{true};
   bool auto_configure_destinations_{false};
   bool restore_destinations_on_exit_{true};
   bool auto_start_{false};
@@ -1071,7 +1201,6 @@ private:
   sockaddr_in device_addr_{};
   uint16_t next_control_sequence_{0x1000};
   bool sampling_started_{false};
-  bool sampling_start_attempted_{false};
   bool warned_zero_interval_{false};
 
   std::atomic<bool> running_{false};

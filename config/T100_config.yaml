@@ -8,9 +8,14 @@
     imu_port: 60003
     publish_freq: 10.0
     xfer_format: 1
+    imu_accel_unit: "g"
+    preserve_agras_markers: false
     frame_id: "livox_frame"
     lidar_topic: "/livox/lidar"
     imu_topic: "/livox/imu"
+    passive: false
+    unlock_360: true
+    set_work_mode_1: true
     auto_configure_destinations: false
     restore_destinations_on_exit: true
     auto_start: false

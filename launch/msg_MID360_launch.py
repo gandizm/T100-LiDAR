@@ -17,6 +17,14 @@ def generate_launch_description():
         DeclareLaunchArgument("host_ip", default_value=""),
         DeclareLaunchArgument("publish_freq", default_value="10.0"),
         DeclareLaunchArgument("xfer_format", default_value="1"),
+        DeclareLaunchArgument("imu_accel_unit", default_value="g", choices=["g", "m_s2"]),
+        DeclareLaunchArgument("preserve_agras_markers", default_value="false"),
+        DeclareLaunchArgument("passive", default_value="false",
+                              description="Receive only; disable all device control"),
+        DeclareLaunchArgument("unlock_360", default_value="true",
+                              description="Apply the full horizontal scan at startup"),
+        DeclareLaunchArgument("set_work_mode_1", default_value="true",
+                              description="Select and verify work mode 1 at startup"),
     ]
 
     driver = Node(
@@ -33,6 +41,15 @@ def generate_launch_description():
             ),
             "xfer_format": ParameterValue(
                 LaunchConfiguration("xfer_format"), value_type=int
+            ),
+            "passive": ParameterValue(LaunchConfiguration("passive"), value_type=bool),
+            "imu_accel_unit": ParameterValue(LaunchConfiguration("imu_accel_unit"), value_type=str),
+            "preserve_agras_markers": ParameterValue(
+                LaunchConfiguration("preserve_agras_markers"), value_type=bool
+            ),
+            "unlock_360": ParameterValue(LaunchConfiguration("unlock_360"), value_type=bool),
+            "set_work_mode_1": ParameterValue(
+                LaunchConfiguration("set_work_mode_1"), value_type=bool
             ),
         }],
     )
