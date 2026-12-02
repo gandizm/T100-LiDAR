@@ -1,0 +1,221 @@
+{
+  "reference": {
+    "input_file_sha256": "cea2c87177019a0e2077f94fdc794e960985c680c67d5403f5233f4042a059c7",
+    "input_zeros": 46965,
+    "input_xyz_sum": [
+      17630776275,
+      6059411045,
+      12238033141
+    ],
+    "normalized_zeros": 451032,
+    "normalized_xyz_sum": [
+      -753312679,
+      212352762,
+      835456193
+    ],
+    "zero_return_shell": 404067,
+    "positive_strength_shell": 0
+  },
+  "runs": {
+    "retail": [
+      {
+        "mode": "retail",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.175358,
+        "elapsed_s": 8.01447,
+        "cpu_percent": 2.18802,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "mode": "retail",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.174364,
+        "elapsed_s": 8.01526,
+        "cpu_percent": 2.1754,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "mode": "retail",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.175833,
+        "elapsed_s": 8.01439,
+        "cpu_percent": 2.19397,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "agras": [
+      {
+        "mode": "agras",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.164479,
+        "elapsed_s": 8.01439,
+        "cpu_percent": 2.05229,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "mode": "agras",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.168469,
+        "elapsed_s": 8.01446,
+        "cpu_percent": 2.10206,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "mode": "agras",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.16941,
+        "elapsed_s": 8.01479,
+        "cpu_percent": 2.11372,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "raw": [
+      {
+        "mode": "agras-raw",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.159311,
+        "elapsed_s": 8.01587,
+        "cpu_percent": 1.98745,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "mode": "agras-raw",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.161491,
+        "elapsed_s": 8.0046,
+        "cpu_percent": 2.01747,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "mode": "agras-raw",
+        "verify_xyz": false,
+        "point_packets": 16587,
+        "imu_packets": 1593,
+        "points": 1592352,
+        "cpu_s": 0.164031,
+        "elapsed_s": 8.01574,
+        "cpu_percent": 2.04636,
+        "zero_xyz": 0,
+        "xyz_sum": [
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "verification": {
+    "retail": {
+      "mode": "retail",
+      "verify_xyz": true,
+      "point_packets": 16587,
+      "imu_packets": 1593,
+      "points": 1592352,
+      "cpu_s": 0.17694,
+      "elapsed_s": 8.01516,
+      "cpu_percent": 2.20757,
+      "zero_xyz": 46965,
+      "xyz_sum": [
+        17630776275,
+        6059411045,
+        12238033141
+      ]
+    },
+    "agras": {
+      "mode": "agras",
+      "verify_xyz": true,
+      "point_packets": 16587,
+      "imu_packets": 1593,
+      "points": 1592352,
+      "cpu_s": 0.171702,
+      "elapsed_s": 8.01514,
+      "cpu_percent": 2.14222,
+      "zero_xyz": 451032,
+      "xyz_sum": [
+        -753312679,
+        212352762,
+        835456193
+      ]
+    },
+    "raw": {
+      "mode": "agras-raw",
+      "verify_xyz": true,
+      "point_packets": 16587,
+      "imu_packets": 1593,
+      "points": 1592352,
+      "cpu_s": 0.16516,
+      "elapsed_s": 8.01557,
+      "cpu_percent": 2.06049,
+      "zero_xyz": 46965,
+      "xyz_sum": [
+        17630776275,
+        6059411045,
+        12238033141
+      ]
+    }
+  }
+}

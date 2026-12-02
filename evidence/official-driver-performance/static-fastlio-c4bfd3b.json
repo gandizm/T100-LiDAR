@@ -1,0 +1,30 @@
+{
+  "duration_s": 60.00012234499991,
+  "sensor_and_cloud_callbacks": {
+    "/livox/imu": 12000,
+    "/livox/lidar": 600,
+    "/agras_static_test/cloud_registered": 600
+  },
+  "odometry_callbacks": 600,
+  "header_hz": 9.99995831075481,
+  "odometry_header_non_increasing": 0,
+  "max_header_gap_s": 0.10347151756286621,
+  "start_xyz_m": [
+    0.0002162477303266459,
+    0.0005547239043891632,
+    -0.0011640030182699808
+  ],
+  "end_xyz_m": [
+    -0.0012131888607741482,
+    0.00285239914902249,
+    0.0029774046670981167
+  ],
+  "net_displacement_m": 0.0049471060342592835,
+  "max_displacement_from_first_m": 0.005075977753567776,
+  "max_rotation_from_first_deg": 0.12497062878260945,
+  "end_rotation_from_first_deg": 0.0795263693328225,
+  "all_poses_finite": true,
+  "independent_position_ground_truth": false,
+  "mapper_exit": 0,
+  "voxel_warnings_including_warmup": 0
+}
