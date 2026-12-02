@@ -1,6 +1,6 @@
 # Agras / MID-360 · Livox ROS Driver 2
 
-本包直接基于 Livox 官方 `livox_ros_driver2`。ROS 2 的两个 MID-360 启动入口默认接 Agras 单雷达。Agras 适配位于设备收包和启动控制端，沿用官方 `livox_ros::DriverNode`、`Lds`、`Lddc`、消息定义及 ROS 发布路径。台架型号为 `1305 / 26.01.01.46`。[官方基线](https://github.com/Livox-SDK/livox_ros_driver2/tree/21445540f0d100dc86a7e6df312dd70bbdb4afdf) · [官方原版说明](README.upstream.md) · [实机证据与来源](https://github.com/gandizm/T100-LiDAR/tree/research)
+本包直接基于 Livox 官方 `livox_ros_driver2` 和 Livox-SDK2。ROS 2 的 MID-360 启动入口默认接 Agras 单雷达。官方 ROS 驱动从 SDK2 获得设备发现、控制应答、点云和 IMU。既有 C++ 程序也能使用同一份 SDK2。台架型号为 `1305 / 26.01.01.46`。[官方基线](https://github.com/Livox-SDK/livox_ros_driver2/tree/21445540f0d100dc86a7e6df312dd70bbdb4afdf) · [官方原版说明](README.upstream.md) · [实机证据与来源](https://github.com/gandizm/T100-LiDAR/tree/research)
 
 ## Ubuntu 22.04 / ROS 2 Humble
 
@@ -17,7 +17,7 @@ source install/setup.bash
 ros2 launch livox_ros_driver2 msg_MID360_launch.py
 ```
 
-驱动优先使用已安装的 Livox-SDK2。自定义安装位置可在 colcon 的 `--cmake-args` 后加入 `-DLIVOX_LIDAR_SDK_ROOT=/path/to/sdk-prefix`。干净主机首次构建时会下载固定 [SDK2 源码](https://github.com/Livox-SDK/Livox-SDK2/tree/c0796f04c143143899c87a773d9f6b7136453c0b)，校验 SHA-256 并将 SDK2 核心静态链接进驱动组件。准备离线构建可预先解压同版本 SDK2，再传 `-DFETCHCONTENT_SOURCE_DIR_LIVOX_SDK2=/path/to/Livox-SDK2`。要仅接受已安装的 SDK2，可以传 `-DLIVOX_FETCH_SDK2=OFF`。
+首次构建使用固定的 SDK2 源码，校验下载文件的 SHA-256，并在构建目录应用 Agras 补丁。ROS 组件链接随包安装的 SDK2 共享库。离线构建可预先解压同版本 SDK2，再传 `-DFETCHCONTENT_SOURCE_DIR_LIVOX_SDK2=/path/to/Livox-SDK2`。[SDK2 上游版本](https://github.com/Livox-SDK/Livox-SDK2/tree/c0796f04c143143899c87a773d9f6b7136453c0b)
 
 ### Agras 与零售雷达的选择
 
@@ -35,9 +35,26 @@ ros2 launch livox_ros_driver2 msg_MID360_launch.py
 
 - `/livox/lidar` 默认是官方 `livox_ros_driver2/msg/CustomMsg`，也可用 `xfer_format:=0` 选择 `sensor_msgs/msg/PointCloud2`。默认约 10 Hz、坐标系 `livox_frame`。Agras 输入将台架确认会在近场地图形成 200 m 点壳的两组点转换为零 XYZ，保留点槽、时间、强度和标签。研究原始数据可加 `preserve_agras_markers:=true`。[筛选条件与回放对照](https://github.com/gandizm/T100-LiDAR/blob/research/evidence/official-driver-ros2.md)
 - `/livox/imu` 为 `sensor_msgs/msg/Imu`。官方发布路径以 rad/s 输出角速度、以 g 输出加速度；静止加速度模长约为 1。需要 SI 的下游可乘一次 9.80665。
-- 官方 HAP、AVIA2、MID-360S/L、混合设备和 ROS 1 启动文件保留上游配置。Agras 适配覆盖单台雷达的 ROS 2 入口；其他设备的协议能力、安装外参和时间源仍需按对应型号核对。裸启动组件的 `agras` 参数默认为 false，MID-360 的两个 ROS 2 launch 显式选用 Agras。
+- `/diagnostics` 与 `/agras/temperature` 提供 Agras 状态与内核温度。诊断标注读数是否过期，时钟类型取自设备推送。
+- 官方 HAP、AVIA2、MID-360S/L、混合设备和 ROS 1 启动文件沿用上游配置。单台 Agras 可从 MID-360 的 ROS 2 launch 接入。自行加载驱动组件的工程可以设置 `agras: true` 或给进程设置 `LIVOX_AGRAS_DEVICE_IP`。
 
 启动文件的参数可用 `ros2 launch livox_ros_driver2 msg_MID360_launch.py --show-args` 查看。[ROS 2 与 RViz 操作教程](docs/ROS2.zh-CN.md)
+
+## 在 Linux 上单独使用 SDK2
+
+构建和安装不需要 ROS。动态链接程序可以为单次运行指定新库及 Agras 地址。已经静态链接的程序从原源码重新链接下面的安装前缀。
+
+```bash
+cmake -S . -B build/sdk2 -DLIVOX_AGRAS_SDK_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install/sdk2"
+cmake --build build/sdk2 --parallel
+cmake --install build/sdk2
+LIVOX_AGRAS_DEVICE_IP=192.168.1.10 LIVOX_AGRAS_BIND_IP=192.168.1.20 \
+  LD_LIBRARY_PATH="$PWD/install/sdk2/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  /path/to/livox_lidar_quick_start /path/to/mid360_config.json
+```
+
+设备用已确认的 Agras 地址和 UDP 端口接收。旧二进制如果指定了绝对库路径，需把它的加载路径指向新库。以普通 SDK2 接口接入应用的点云和 IMU，用同一组函数操作已确认的功能；完整映射、已知限制及校准用扩展见 [SDK2 接口对照](docs/SDK2.zh-CN.md)。
 
 ## 许可
 

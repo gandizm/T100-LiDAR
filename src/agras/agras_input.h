@@ -4,10 +4,12 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
+#include "agras_control.h"
 #include "livox_lidar_def.h"
 
 namespace livox_ros {
@@ -19,7 +21,15 @@ struct AgrasOptions {
   bool unlock_360 = true;
   bool set_work_mode_1 = true;
   bool preserve_agras_markers = false;
+  AgrasPushObserver on_push;
+  std::function<void(uint8_t)> on_target;
+  std::function<bool(const std::vector<uint8_t>&)> on_discovered;
+  std::function<void()> on_disconnected;
 };
+
+// Optional settings for the next SDK initialization, scoped to this process.
+bool SelectAgrasSdk(const AgrasOptions& options);
+void SelectRetailSdk();
 
 // Agras Ethernet transport. Decoding, time selection, framing and ROS publication
 // are performed by the upstream Livox callback passed to this constructor.
@@ -30,6 +40,8 @@ class AgrasInput {
   ~AgrasInput();
   void Start();
   void Stop();
+  using Task = std::function<void(AgrasControl*)>;
+  livox_status Submit(Task task);
 
  private:
   void Receive();
@@ -48,5 +60,6 @@ class AgrasInput {
   std::thread control_thread_;
   std::mutex wait_mutex_;
   std::condition_variable wake_;
+  std::deque<Task> pending_;
 };
 }  // namespace livox_ros

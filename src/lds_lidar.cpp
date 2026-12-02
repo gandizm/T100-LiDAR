@@ -45,6 +45,7 @@
 #include "comm/pub_handler.h"
 #ifdef BUILDING_ROS2
 #include "agras/agras_input.h"
+#include <algorithm>
 #include <stdexcept>
 #endif
 
@@ -80,70 +81,27 @@ void LdsLidar::ResetLdsLidar(void) { ResetLds(kSourceRawLidar); }
 
 #ifdef BUILDING_ROS2
 void LdsLidar::InitAgrasLidar(const AgrasOptions& options, const std::string& path_name) {
-  if (is_initialized_) {
-    throw std::runtime_error("A Livox data source already owns this driver instance");
-  }
-
   struct in_addr address{};
-  if (inet_pton(AF_INET, options.device_ip.c_str(), &address) != 1) {
-    throw std::invalid_argument("Invalid Agras device_ip: " + options.device_ip);
+  if (is_initialized_ || inet_pton(AF_INET, options.device_ip.c_str(), &address) != 1 ||
+      !SelectAgrasSdk(options)) {
+    throw std::runtime_error("Cannot select Agras SDK input: " + options.device_ip);
   }
-  const uint32_t handle = address.s_addr;
-  LidarExtParameter extrinsic{};
-  extrinsic.handle = handle;
-  extrinsic.lidar_type = kLivoxLidarType;
-  if (!path_name.empty() && path_name != "path_default") {
-    std::vector<UserLivoxLidarConfig> configs;
-    if (LivoxLidarConfigParser(path_name).Parse(configs)) {
-      for (const auto& config : configs) {
-        if (config.handle == handle) {
-          // Agras supplies high-resolution Cartesian coordinates (millimetres).
-          extrinsic.param = config.extrinsic_param;
-          break;
-        }
-      }
-    }
-  }
-
-  auto handler = std::make_unique<PubHandler>();
-  auto input = std::make_unique<AgrasInput>(options,
-      [receiver = handler.get(), handle](uint32_t sender, LivoxLidarEthernetPacket* packet) {
-        if (sender == handle) {
-          receiver->AcceptAgrasPacket(handle, packet);
-        }
-      });
-  if (cache_index_.GetFreeIndex(kLivoxLidarType, handle, agras_index_) != 0) {
-    throw std::runtime_error("Cannot register the Agras lidar in the Livox device table");
-  }
-  auto& lidar = lidars_[agras_index_];
-  lidar.handle = handle;
-  lidar.lidar_type = kLivoxLidarType;
-  lidar.connect_state = kConnectStateSampling;
+  agras_handle_ = address.s_addr;
+  agras_handler_ = std::make_unique<PubHandler>();
   CleanRequestExit();
-  try {
-    handler->AddLidarsExtParam(extrinsic);
-    handler->SetPointCloudsCallback(LidarCommonCallback::OnLidarPointClounCb, this, false);
-    handler->SetImuDataCallback(LidarCommonCallback::LidarImuDataCallback, this);
-    handler->SetPointCloudConfig(GetLdsFrequency());
-    input->Start();
-  } catch (...) {
-    input->Stop();
-    handler->Uninit();
-    cache_index_.ResetIndex(&lidar);
-    ResetLidar(&lidar, kSourceRawLidar);
-    throw;
+  if (!InitLdsLidar(path_name)) {
+    agras_handler_.reset();
+    agras_handle_ = 0;
+    throw std::runtime_error("Failed to initialize the Agras SDK");
   }
-  agras_handler_ = std::move(handler);
-  agras_input_ = std::move(input);
-  is_initialized_ = true;
 }
 
-void LdsLidar::StopAgrasInput() {
-  agras_input_->Stop();
-  agras_handler_->Uninit();
+PubHandler& LdsLidar::ActivePubHandler() {
+  return agras_handler_ ? *agras_handler_ : pub_handler();
 }
+#else
+PubHandler& LdsLidar::ActivePubHandler() { return pub_handler(); }
 #endif
-
 
 
 bool LdsLidar::InitLdsLidar(const std::string& path_name) {
@@ -208,6 +166,21 @@ bool LdsLidar::InitLivoxLidar() {
     std::cout << "failed to parse user-defined config" << std::endl;
   }
 
+#ifdef BUILDING_ROS2
+  if (agras_handler_) {
+    const auto found = std::find_if(user_configs.begin(), user_configs.end(),
+        [this](const UserLivoxLidarConfig& config) { return config.handle == agras_handle_; });
+    UserLivoxLidarConfig config{};
+    if (found != user_configs.end()) config = *found;
+    config.handle = agras_handle_;
+    config.pcl_data_type = kLivoxLidarCartesianCoordinateHighData;
+    config.pattern_mode = kLivoxLidarScanPatternNoneRepetive;
+    config.blind_spot_set = -1;
+    config.dual_emit_en = -1;
+    user_configs = {config};
+  }
+#endif
+
   // SDK initialization
   if (!LivoxLidarSdkInit(path_.c_str())) {
     std::cout << "Failed to init livox lidar sdk." << std::endl;
@@ -246,7 +219,7 @@ bool LdsLidar::InitLivoxLidar() {
       lidar_param.param.y     = config.extrinsic_param.y;
       lidar_param.param.z     = config.extrinsic_param.z;
     }
-    pub_handler().AddLidarsExtParam(lidar_param);
+    ActivePubHandler().AddLidarsExtParam(lidar_param);
   }
 
   SetLivoxLidarInfoChangeCallback(LivoxLidarCallback::LidarInfoChangeCallback, g_lds_ldiar);
@@ -255,11 +228,11 @@ bool LdsLidar::InitLivoxLidar() {
 
 void LdsLidar::SetLidarPubHandle() {
   const bool has_livox_sdk = (lidar_summary_info_.lidar_type & kLivoxLidarType) != 0;
-  pub_handler().SetPointCloudsCallback(LidarCommonCallback::OnLidarPointClounCb, g_lds_ldiar, has_livox_sdk);
-  pub_handler().SetImuDataCallback(LidarCommonCallback::LidarImuDataCallback, g_lds_ldiar);
+  ActivePubHandler().SetPointCloudsCallback(LidarCommonCallback::OnLidarPointClounCb, g_lds_ldiar, has_livox_sdk);
+  ActivePubHandler().SetImuDataCallback(LidarCommonCallback::LidarImuDataCallback, g_lds_ldiar);
 
   double publish_freq = Lds::GetLdsFrequency();
-  pub_handler().SetPointCloudConfig(publish_freq);
+  ActivePubHandler().SetPointCloudConfig(publish_freq);
 }
 
 bool LdsLidar::LivoxLidarStart() {
@@ -273,13 +246,17 @@ int LdsLidar::DeInitLdsLidar(void) {
   }
 
 #ifdef BUILDING_ROS2
-  if (agras_input_) {
-    StopAgrasInput();
-    agras_input_.reset();
+  if (agras_handler_) {
+    agras_handler_->Uninit();
+    LivoxLidarSdkUninit();
     agras_handler_.reset();
-    auto& lidar = lidars_[agras_index_];
-    cache_index_.ResetIndex(&lidar);
-    ResetLidar(&lidar, kSourceRawLidar);
+    uint8_t index = 0;
+    if (cache_index_.GetIndex(kLivoxLidarType, agras_handle_, index) == 0) {
+      auto& lidar = lidars_[index];
+      cache_index_.ResetIndex(&lidar);
+      ResetLidar(&lidar, kSourceRawLidar);
+    }
+    agras_handle_ = 0;
     CleanRequestExit();
     is_initialized_ = false;
     return 0;

@@ -41,10 +41,9 @@
 namespace livox_ros {
 
 #ifdef BUILDING_ROS2
-class AgrasInput;
 struct AgrasOptions;
-class PubHandler;
 #endif
+class PubHandler;
 
 class LdsLidar final : public Lds {
  public:
@@ -57,8 +56,7 @@ class LdsLidar final : public Lds {
   bool InitLdsLidar(const std::string& path_name);
 #ifdef BUILDING_ROS2
   void InitAgrasLidar(const AgrasOptions& options, const std::string& path_name);
-  void StopAgrasInput();
-  bool HasAgrasInput() const { return agras_input_ != nullptr; }
+  bool HasAgrasInput() const { return agras_handler_ != nullptr; }
 #endif
   bool Start();
 
@@ -79,6 +77,7 @@ class LdsLidar final : public Lds {
   void ResetLdsLidar(void);
 
   void SetLidarPubHandle();
+  PubHandler& ActivePubHandler();
 
 	// auto connect mode
 	void EnableAutoConnectMode(void) { auto_connect_mode_ = true; }
@@ -94,8 +93,7 @@ class LdsLidar final : public Lds {
   std::string path_;
 #ifdef BUILDING_ROS2
   std::unique_ptr<PubHandler> agras_handler_;
-  std::unique_ptr<AgrasInput> agras_input_;
-  uint8_t agras_index_{0};
+  uint32_t agras_handle_{0};
 #endif
   LidarSummaryInfo lidar_summary_info_;
 

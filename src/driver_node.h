@@ -67,6 +67,7 @@ class DriverNode final : public rclcpp::Node {
   void ImuDataPollThread();
   void StopAgrasPollThreads();
   LdsLidar* agras_source_{nullptr};
+  rclcpp::TimerBase::SharedPtr agras_telemetry_timer_;
 
   std::unique_ptr<Lddc> lddc_ptr_;
   std::shared_ptr<std::thread> pointclouddata_poll_thread_;

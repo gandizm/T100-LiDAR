@@ -6,6 +6,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -89,12 +90,12 @@ void AgrasInput::Start() {
   try {
     points_ = OpenSocket(addr, 60001, 8*1024*1024);
     imu_ = OpenSocket(addr, 60003, 2*1024*1024);
-    if (!options_.passive && (options_.unlock_360 || options_.set_work_mode_1)) {
+    if (!options_.passive) {
       control_ = OpenSocket(addr, 0, 0);
     }
     running_ = true;
     rx_thread_ = std::thread(&AgrasInput::Receive, this);
-    if (control_ >= 0) control_thread_ = std::thread(&AgrasInput::MonitorDevice, this);
+    control_thread_ = std::thread(&AgrasInput::MonitorDevice, this);
   } catch (...) {
     Stop();
     throw;
@@ -151,43 +152,66 @@ void AgrasInput::Receive() {
   }
 }
 
+livox_status AgrasInput::Submit(Task task) {
+  std::lock_guard<std::mutex> lock(wait_mutex_);
+  if (!running_.load()) return kLivoxLidarStatusNotConnected;
+  if (pending_.size() >= 32) return kLivoxLidarStatusNotEnoughMemory;
+  pending_.push_back(std::move(task));
+  wake_.notify_one();
+  return kLivoxLidarStatusSuccess;
+}
+
 void AgrasInput::MonitorDevice() {
-  AgrasControl control(control_, device_addr_);
+  using Clock = std::chrono::steady_clock;
+  AgrasControl control(control_, device_addr_, options_.on_push);
+  AgrasControl* channel = control_ >= 0 ? &control : nullptr;
+  bool announced = false;
   bool reachable = false;
-  bool configured = false;
-  unsigned attempts = 0;
-  std::chrono::steady_clock::time_point retry_after{};
-  uint64_t previous_packets = received_.load();
+  uint64_t previous_packets = 0;
+  auto next_probe = Clock::now();
+  std::vector<uint8_t> serial;
   while (running_.load()) {
-    // Presence probes are control-plane only. No packet or timestamp is gated by them.
-    try {
-      const uint8_t target = control.ReadState(3);
-      reachable = true;
-      if (!configured && attempts < 3 && running_.load() &&
-          std::chrono::steady_clock::now() >= retry_after) {
-        ++attempts;
+    if (Clock::now() >= next_probe) {
+      const auto count = received_.load();
+      reachable = count != previous_packets;
+      if (channel) {
         try {
-          control.Configure(target, options_.unlock_360, options_.set_work_mode_1, running_);
-          configured = true;
-          std::fprintf(stderr, "Agras online: requested scan settings verified (full view=%d, mode 1=%d)\n",
-                       options_.unlock_360, options_.set_work_mode_1);
-        } catch (const std::exception& e) {
-          retry_after = std::chrono::steady_clock::now() + std::chrono::seconds(2 * attempts);
-          std::fprintf(stderr, "Agras configuration attempt %u/3 failed: %s\n", attempts, e.what());
-        }
+          const uint8_t target = control.ReadState(3);
+          if (options_.on_target) options_.on_target(target);
+          reachable = true;
+          if (!announced && serial.empty()) {
+            try { serial = control.Read(7, 14); } catch (const std::exception&) {}
+          }
+        } catch (const std::exception&) {}
       }
-    } catch (const std::exception& e) {
-      if (reachable && received_.load() == previous_packets) {
-        reachable = false;
-        configured = false;
-        attempts = 0;
-        retry_after = {};
-        std::fprintf(stderr, "Agras offline (%s); listening for its return\n", e.what());
+      if (reachable && !announced && options_.on_discovered) {
+        announced = options_.on_discovered(serial);
+      } else if (!reachable && announced) {
+        announced = false;
+        serial.clear();
+        if (options_.on_disconnected) options_.on_disconnected();
+      }
+      previous_packets = received_.load();
+      next_probe = Clock::now() + std::chrono::seconds(1);
+    }
+    Task task;
+    {
+      std::unique_lock<std::mutex> lock(wait_mutex_);
+      if (!channel) wake_.wait_for(lock, std::chrono::milliseconds(30),
+                                   [this] { return !pending_.empty() || !running_.load(); });
+      if (running_.load() && !pending_.empty()) {
+        task = std::move(pending_.front());
+        pending_.pop_front();
       }
     }
-    previous_packets = received_.load();
-    std::unique_lock<std::mutex> lock(wait_mutex_);
-    wake_.wait_for(lock, std::chrono::seconds(1), [this] { return !running_.load(); });
+    if (task) task(channel);
+    else if (channel) control.ReceivePush(30);
   }
+  std::deque<Task> cancelled;
+  {
+    std::lock_guard<std::mutex> lock(wait_mutex_);
+    cancelled.swap(pending_);
+  }
+  for (auto& task : cancelled) task(nullptr);
 }
 }  // namespace livox_ros

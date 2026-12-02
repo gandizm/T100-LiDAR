@@ -1,6 +1,7 @@
 // Copyright (c) 2026 gandizm. Agras adapter: see LICENSE for non-commercial terms.
 // Only the verified Agras scan and work-state operations are exposed here.
 #include "agras_control.h"
+#include "agras_protocol.h"
 #include <poll.h>
 #include <sys/socket.h>
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace livox_ros {
 namespace {
@@ -18,63 +20,58 @@ uint32_t U32(const uint8_t* p) { return U16(p) | (uint32_t(U16(p+2)) << 16); }
 void Append32(std::vector<uint8_t>& v, uint32_t x) {
   for (unsigned i = 0; i < 4; ++i) v.push_back(static_cast<uint8_t>(x >> (8*i)));
 }
-uint8_t Crc8(const uint8_t* p, size_t n) {
-  uint8_t c = 0x77;
-  for (size_t i = 0; i < n; ++i) {
-    c ^= p[i];
-    for (int j = 0; j < 8; ++j) c = (c >> 1) ^ ((c & 1) ? 0x8c : 0);
-  }
-  return c;
-}
-uint16_t Crc16(const uint8_t* p, size_t n) {
-  uint16_t c = 0x3692;
-  for (size_t i = 0; i < n; ++i) {
-    c ^= p[i];
-    for (int j = 0; j < 8; ++j) c = (c >> 1) ^ ((c & 1) ? 0x8408 : 0);
-  }
-  return c;
-}
 }  // namespace
 
-AgrasControl::AgrasControl(int socket_fd, uint32_t address) : fd_(socket_fd) {
+AgrasControl::AgrasControl(int socket_fd, uint32_t address, AgrasPushObserver on_push)
+    : fd_(socket_fd), on_push_(std::move(on_push)) {
   destination_.sin_family = AF_INET;
   destination_.sin_port = htons(60000);
   destination_.sin_addr.s_addr = address;
 }
 
-std::vector<uint8_t> AgrasControl::Request(uint8_t id, const std::vector<uint8_t>& payload) {
-  // Agras DUML: host 0x28 -> lidar 0xad, command set 0x32. No automatic write retries.
-  const size_t length = 13 + payload.size();
-  const uint16_t seq = sequence_++;
-  std::vector<uint8_t> frame = {0x55, uint8_t(length), 4, 0, 0x28, 0xad,
-                               uint8_t(seq), uint8_t(seq >> 8), 0x40, 0x32, id};
-  frame[3] = Crc8(frame.data(), 3);
-  frame.insert(frame.end(), payload.begin(), payload.end());
-  const uint16_t crc = Crc16(frame.data(), frame.size());
-  frame.push_back(uint8_t(crc));
-  frame.push_back(uint8_t(crc >> 8));
+size_t AgrasControl::ReceiveFrame(Buffer& buf, int timeout_ms) {
+  pollfd p{fd_, POLLIN, 0};
+  if (poll(&p, 1, timeout_ms) <= 0 || !(p.revents & POLLIN)) return 0;
+  sockaddr_in peer{};
+  socklen_t addrlen = sizeof(peer);
+  const ssize_t n = recvfrom(fd_, buf.data(), buf.size(), MSG_TRUNC,
+                             reinterpret_cast<sockaddr*>(&peer), &addrlen);
+  if (n < 13 || size_t(n) > buf.size() || peer.sin_addr.s_addr != destination_.sin_addr.s_addr ||
+      peer.sin_port != destination_.sin_port || buf[4] != 0xad) return 0;
+  if (buf[0] != 0x55 || (U16(buf.data()+1) & 0x3ff) != n || (buf[2] >> 2) != 1 ||
+      buf[3] != AgrasCrc8(buf.data(), 3) ||
+      U16(buf.data()+n-2) != AgrasCrc16(buf.data(), n-2)) return 0;
+  if (buf[8] & 0x80) return size_t(n);
+  const bool status = buf[9] == 0x01 && buf[10] == 0x02 && buf[5] == 0x4d;
+  const bool work = buf[9] == 0x32 && buf[10] == 0x57 && (buf[5] == 0x28 || buf[5] == 0x92);
+  if (on_push_ && (status || work)) on_push_(buf[9], buf[10], buf.data()+11, size_t(n)-13);
+  return 0;
+}
+
+void AgrasControl::ReceivePush(int timeout_ms) {
+  Buffer buf;
+  ReceiveFrame(buf, timeout_ms);
+}
+
+void AgrasControl::Send(const std::vector<uint8_t>& frame) {
   const auto dest = reinterpret_cast<const sockaddr*>(&destination_);
   if (sendto(fd_, frame.data(), frame.size(), 0, dest, sizeof(destination_)) != ssize_t(frame.size())) {
     throw std::runtime_error("Agras control send failed");
   }
+}
+
+std::vector<uint8_t> AgrasControl::Request(uint8_t id, const std::vector<uint8_t>& payload, uint8_t command_set) {
+  const uint16_t seq = sequence_++;
+  Send(EncodeAgrasFrame(command_set, id, seq, payload));
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(800);
-  std::array<uint8_t, 1024> buf;
-  pollfd p{fd_, POLLIN, 0};
+  Buffer buf;
   for (;;) {
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         deadline - std::chrono::steady_clock::now()).count();
     if (ms <= 0) break;
-    if (poll(&p, 1, static_cast<int>(ms)) <= 0 || !(p.revents & POLLIN)) continue;
-    sockaddr_in peer{};
-    socklen_t addrlen = sizeof(peer);
-    const ssize_t n = recvfrom(fd_, buf.data(), buf.size(), MSG_TRUNC,
-                               reinterpret_cast<sockaddr*>(&peer), &addrlen);
-    if (n < 13 || size_t(n) > buf.size() || peer.sin_addr.s_addr != destination_.sin_addr.s_addr ||
-        peer.sin_port != destination_.sin_port) continue;
-    if (buf[0] != 0x55 || (U16(buf.data()+1) & 0x3ff) != n || (buf[2] >> 2) != 1 ||
-        buf[3] != Crc8(buf.data(), 3) || U16(buf.data()+n-2) != Crc16(buf.data(), n-2)) continue;
-    if (buf[4] != 0xad || buf[5] != 0x28 || U16(buf.data()+6) != seq || !(buf[8] & 0x80) ||
-        buf[9] != 0x32 || buf[10] != id) continue;
+    const size_t n = ReceiveFrame(buf, static_cast<int>(ms));
+    if (!n || buf[5] != 0x28 || U16(buf.data()+6) != seq ||
+        buf[9] != command_set || buf[10] != id) continue;
     return {buf.begin()+11, buf.begin()+n-2};
   }
   throw std::runtime_error("Agras control response timed out");
@@ -90,23 +87,48 @@ uint8_t AgrasControl::ReadState(uint32_t key) {
 }
 
 uint8_t AgrasControl::ReadRoi() {
+  const auto value = Read(kRoiUid, 1).front();
+  if (value > 3) throw std::runtime_error("Invalid Agras ROI value");
+  return value;
+}
+
+std::vector<uint8_t> AgrasControl::Read(uint32_t uid, unsigned size) {
   std::vector<uint8_t> query;
-  Append32(query, kRoiUid);
-  Append32(query, 1);
+  Append32(query, uid);
+  Append32(query, size);
   const auto r = Request(0x12, query);
-  if (r.size() != 10 || r[0] != 0 || U32(&r[1]) != kRoiUid || U32(&r[5]) != 1 ||
-      r[9] > 3) throw std::runtime_error("Invalid Agras ROI reply");
-  return r[9];
+  if (r.size() != 9 + size || r[0] != 0 || U32(&r[1]) != uid || U32(&r[5]) != size)
+    throw std::runtime_error("Invalid Agras parameter reply");
+  return {r.begin()+9, r.end()};
 }
 
 void AgrasControl::SetRoi(uint8_t mask) {
-  std::vector<uint8_t> v;
-  Append32(v, kRoiUid);
-  Append32(v, 1);
-  v.push_back(mask);
-  if (Request(0x13, v) != std::vector<uint8_t>{0} || ReadRoi() != mask)
-    throw std::runtime_error("Agras ROI write/readback failed");
+  if (mask > 3) throw std::invalid_argument("Agras ROI mask must be 0..3");
+  Write(kRoiUid, {mask});
 }
+
+void AgrasControl::Write(uint32_t uid, const std::vector<uint8_t>& value) {
+  std::vector<uint8_t> v;
+  Append32(v, uid);
+  Append32(v, value.size());
+  v.insert(v.end(), value.begin(), value.end());
+  if (Request(0x13, v) != std::vector<uint8_t>{0} || Read(uid, value.size()) != value)
+    throw std::runtime_error("Agras parameter write/readback failed");
+}
+
+void AgrasControl::Reboot() {
+  if (Request(0x0b, {}, 0) != std::vector<uint8_t>{0})
+    throw std::runtime_error("Agras reboot rejected");
+}
+
+bool AgrasControl::VerifiedFirmware() {
+  const auto info = Request(1, {}, 0);
+  const std::array<uint8_t, 4> version{46, 1, 1, 26};
+  return info.size() == 30 && info[0] == 0 &&
+         std::equal(version.begin(), version.end(), info.begin() + 22);
+}
+
+void AgrasControl::ReportUtc(uint64_t edge_us) { Send(EncodeAgrasPpsUtc(sequence_++, edge_us)); }
 
 void AgrasControl::SetTarget(uint8_t state) {
   if (Request(0x50, {1,0,3,0,0,0,1,0,state}) != std::vector<uint8_t>(5,0))

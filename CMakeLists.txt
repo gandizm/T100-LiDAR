@@ -1,3 +1,15 @@
+cmake_minimum_required(VERSION 3.16)
+
+option(LIVOX_AGRAS_SDK_ONLY "Build and install the patched Livox SDK2 without ROS" OFF)
+if(LIVOX_AGRAS_SDK_ONLY)
+  project(livox_agras_sdk2 LANGUAGES CXX)
+  include(cmake/livox_sdk2.cmake)
+  add_custom_target(agras_sdk ALL DEPENDS livox_lidar_sdk_shared livox_lidar_sdk_static)
+  install(TARGETS livox_lidar_sdk_static ARCHIVE DESTINATION lib)
+  install(FILES LICENSE NOTICE.md DESTINATION share/licenses/livox_agras_sdk2)
+  return()
+endif()
+
 # judge which cmake codes to use 
 if(ROS_EDITION STREQUAL "ROS1")
 
@@ -257,8 +269,7 @@ else(ROS_EDITION STREQUAL "ROS2")
 
   # livox ros2 driver target
   ament_auto_add_library(${PROJECT_NAME} SHARED
-    src/agras/agras_input.cpp
-    src/agras/agras_control.cpp
+    src/agras/agras_telemetry.cpp
     src/livox_ros_driver2.cpp
     src/lddc.cpp
     src/driver_node.cpp
@@ -281,10 +292,7 @@ else(ROS_EDITION STREQUAL "ROS2")
 
   target_include_directories(${PROJECT_NAME} PRIVATE ${livox_sdk_INCLUDE_DIRS})
 
-  if(IS_ABSOLUTE "${LIVOX_LIDAR_SDK_LIBRARY}")
-    get_filename_component(sdk_library_dir "${LIVOX_LIDAR_SDK_LIBRARY}" DIRECTORY)
-    set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY INSTALL_RPATH "${sdk_library_dir}")
-  endif()
+  set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY INSTALL_RPATH "$ORIGIN")
   if(NOT DISTRO_ROS)
     set(DISTRO_ROS "$ENV{ROS_DISTRO}")
   endif()

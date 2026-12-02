@@ -1,0 +1,173 @@
+diff --git a/sdk_core/command_handler/general_command_handler.cpp b/sdk_core/command_handler/general_command_handler.cpp
+index b99c5c9..f1e011d 100644
+--- a/sdk_core/command_handler/general_command_handler.cpp
++++ b/sdk_core/command_handler/general_command_handler.cpp
+@@ -23,6 +23,7 @@
+ //
+ 
+ #include "general_command_handler.h"
++#include "agras_sdk.h"
+ 
+ #include <iostream>
+ 
+@@ -616,6 +617,14 @@ std::shared_ptr<CommandHandler> GeneralCommandHandler::GetLidarCommandHandler(co
+ }
+ 
+ bool GeneralCommandHandler::GetQueryLidarInternalInfoKeys(const uint32_t handle, std::set<ParamKeyName>& key_sets) {
++  if (agras::Active()) {
++    key_sets = {kKeyPclDataType, kKeyPatternMode, kKeyLidarIpCfg,
++        kKeyStateInfoHostIpCfg, kKeyLidarPointDataHostIpCfg, kKeyLidarImuHostIpCfg,
++        kKeyFovCfg0, kKeyFovCfg1, kKeyFovCfgEn, kKeyImuDataEn, kKeyWorkMode, kKeySn,
++        kKeyProductInfo, kKeyVersionApp, kKeyVersionLoader, kKeyVersionHardware, kKeyMac,
++        kKeyCurWorkState, kKeyCoreTemp, kKeyLastSyncTime, kKeyTimeSyncType, kKeyFwType};
++    return true;
++  }
+   std::lock_guard<std::mutex> lock(dev_type_mutex_);
+   if (device_dev_type_.find(handle) != device_dev_type_.end()) {
+     uint8_t dev_type = device_dev_type_[handle];
+@@ -817,6 +826,7 @@ livox_status GeneralCommandHandler::SendCommand(uint32_t handle,
+                                             uint8_t *data,
+                                             uint16_t length,
+                                             const std::shared_ptr<CommandCallback> &cb) {
++  if (agras::Active()) return agras::SendCommand(handle, command_id, data, length, cb);
+   struct in_addr addr;
+   addr.s_addr = handle;
+   std::string lidar_ip = inet_ntoa(addr);
+@@ -839,6 +849,7 @@ livox_status GeneralCommandHandler::SendLoggerCommand(uint32_t handle,
+                                                       uint8_t *data,
+                                                       uint16_t length,
+                                                       const std::shared_ptr<CommandCallback> &cb) {
++  if (agras::Active()) return kLivoxLidarStatusNotSupported;
+   struct in_addr addr;
+   addr.s_addr = handle;
+   std::string lidar_ip = inet_ntoa(addr);
+diff --git a/sdk_core/data_handler/data_handler.cpp b/sdk_core/data_handler/data_handler.cpp
+index edd9d90..30167b4 100644
+--- a/sdk_core/data_handler/data_handler.cpp
++++ b/sdk_core/data_handler/data_handler.cpp
+@@ -51,11 +51,13 @@ bool DataHandler::Init() {
+ }
+ 
+ void DataHandler::Destory() {
+-  point_data_callbacks_ = nullptr;
+-  point_client_data_ = nullptr;
+-
+-  imu_data_callbacks_ = nullptr;
+-  imu_client_data_ = nullptr;
++  {
++    std::lock_guard<std::mutex> lock(callbacks_mutex_);
++    point_data_callbacks_ = nullptr;
++    point_client_data_ = nullptr;
++    imu_data_callbacks_ = nullptr;
++    imu_client_data_ = nullptr;
++  }
+ 
+   std::lock_guard<std::mutex> lock(mutex_);
+   observers_.clear();
+@@ -72,15 +74,15 @@ void DataHandler::Handle(const uint8_t dev_type, const uint32_t handle, uint8_t
+     return;
+   }
+ 
+-  if (lidar_data->data_type == kLivoxLidarImuData) {
+-    if (imu_data_callbacks_) {
+-      imu_data_callbacks_(handle, dev_type, lidar_data, imu_client_data_);
+-    }
+-  } else {  
+-    if (point_data_callbacks_) {
+-      point_data_callbacks_(handle, dev_type, lidar_data, point_client_data_);
+-    }
++  DataCallback data_callback;
++  void* context;
++  {
++    std::lock_guard<std::mutex> lock(callbacks_mutex_);
++    const bool imu = lidar_data->data_type == kLivoxLidarImuData;
++    data_callback = imu ? imu_data_callbacks_ : point_data_callbacks_;
++    context = imu ? imu_client_data_ : point_client_data_;
+   }
++  if (data_callback) data_callback(handle, dev_type, lidar_data, context);
+ 
+   {
+     std::lock_guard<std::mutex> lock(mutex_);
+@@ -125,11 +127,13 @@ uint16_t DataHandler::GenerateObserverId() {
+ }
+ 
+ void DataHandler::SetPointDataCallback(const DataCallback& cb, void *client_data) {
++  std::lock_guard<std::mutex> lock(callbacks_mutex_);
+   point_data_callbacks_ = cb;
+   point_client_data_ = client_data;
+ }
+ 
+ void DataHandler::SetImuDataCallback(const DataCallback& cb, void* client_data) {
++  std::lock_guard<std::mutex> lock(callbacks_mutex_);
+   imu_data_callbacks_ = cb;
+   imu_client_data_ = client_data;
+ }
+diff --git a/sdk_core/data_handler/data_handler.h b/sdk_core/data_handler/data_handler.h
+index ed8b607..6e93125 100644
+--- a/sdk_core/data_handler/data_handler.h
++++ b/sdk_core/data_handler/data_handler.h
+@@ -67,6 +67,7 @@ class DataHandler : public noncopyable {
+   void* imu_client_data_;
+ 
+   std::map<uint16_t, std::pair<DataCallback, void*>> observers_;
++  std::mutex callbacks_mutex_;
+   std::mutex mutex_;
+ };
+ 
+diff --git a/sdk_core/livox_lidar_sdk.cpp b/sdk_core/livox_lidar_sdk.cpp
+index 86514d2..07bbc0f 100644
+--- a/sdk_core/livox_lidar_sdk.cpp
++++ b/sdk_core/livox_lidar_sdk.cpp
+@@ -39,6 +39,7 @@
+ #include "parse_cfg_file.h"
+ #include "params_check.h"
+ #include "device_manager.h"
++#include "agras_sdk.h"
+ 
+ #ifdef WIN32
+ #include<winsock2.h>
+@@ -72,6 +73,11 @@ bool LivoxLidarSdkInit(const char* path, const char* host_ip, const LivoxLidarLo
+   }
+ #endif // WIN32
+ 
++  if (agras::Requested()) {
++    is_initialized = agras::Start(host_ip);
++    return is_initialized;
++  }
++
+   InitLogger();
+ 
+   if (path == NULL && host_ip == NULL) {
+@@ -110,6 +116,11 @@ void LivoxLidarSdkUninit() {
+     return;
+   }
+ 
++  if (agras::Stop()) {
++    DataHandler::GetInstance().Destory();
++    is_initialized = false;
++    return;
++  }
+   LoggerManager::GetInstance().Destory();
+   // The reason for using WSACleanup() after previous statement is that Destory() still needs to send socket messages.
+ #ifdef WIN32
+@@ -160,10 +171,12 @@ void SetLivoxLidarImuDataCallback(LivoxLidarImuDataCallback cb, void* client_dat
+ }
+ 
+ void SetLivoxLidarInfoCallback(LivoxLidarInfoCallback cb, void* client_data) {
++  if (agras::Active()) { agras::SetStatus(cb, client_data); return; }
+   GeneralCommandHandler::GetInstance().SetLivoxLidarInfoCallback(cb, client_data);
+ }
+ 
+ void SetLivoxLidarInfoChangeCallback(LivoxLidarInfoChangeCallback cb, void* client_data) {
++  if (agras::Active()) { agras::SetDiscovery(cb, client_data); return; }
+   GeneralCommandHandler::GetInstance().SetLivoxLidarInfoChangeCallback(cb, client_data);
+ }
+ 
+@@ -333,6 +346,7 @@ livox_status SetLivoxLidarDebugPointCloud(uint32_t handle, bool enable, LivoxLid
+ }
+ 
+ livox_status SetLivoxLidarRmcSyncTime(uint32_t handle, const char* rmc, uint16_t rmc_length, LivoxLidarRmcSyncTimeCallBack cb, void* client_data) {
++  if (agras::Active()) return agras::ReportRmc(handle, rmc, rmc_length, cb, client_data);
+   return CommandImpl::SetLivoxLidarRmcSyncTime(handle, rmc, rmc_length, cb, client_data);
+ }
+ 

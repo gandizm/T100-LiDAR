@@ -35,6 +35,8 @@
 #include "lds_lidar.h"
 #ifdef BUILDING_ROS2
 #include "agras/agras_input.h"
+#include "agras/agras_telemetry.h"
+#include <cstdlib>
 #include <stdexcept>
 #endif
 
@@ -141,10 +143,12 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
   this->declare_parameter("user_config_path", "path_default");
   this->declare_parameter("cmdline_input_bd_code", "000000000000001");
   this->declare_parameter("lvx_file_path", "/home/livox/livox_test.lvx");
-  const bool agras = this->declare_parameter<bool>("agras", false);
+  const char* agras_ip = std::getenv("LIVOX_AGRAS_DEVICE_IP");
+  const char* agras_bind = std::getenv("LIVOX_AGRAS_BIND_IP");
+  const bool agras = this->declare_parameter<bool>("agras", agras_ip && *agras_ip);
   AgrasOptions agras_options{};
-  agras_options.device_ip = this->declare_parameter<std::string>("device_ip", "192.168.1.10");
-  agras_options.bind_ip = this->declare_parameter<std::string>("bind_ip", "0.0.0.0");
+  agras_options.device_ip = this->declare_parameter<std::string>("device_ip", agras_ip && *agras_ip ? agras_ip : "192.168.1.10");
+  agras_options.bind_ip = this->declare_parameter<std::string>("bind_ip", agras_bind && *agras_bind ? agras_bind : "0.0.0.0");
   agras_options.passive = this->declare_parameter<bool>("passive", false);
   agras_options.unlock_360 = this->declare_parameter<bool>("unlock_360", true);
   agras_options.set_work_mode_1 = this->declare_parameter<bool>("set_work_mode_1", true);
@@ -183,6 +187,7 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
 
     LdsLidar *read_lidar = LdsLidar::GetInstance(publish_freq);
     if (agras) {
+      agras_telemetry_timer_ = AttachAgrasTelemetry(*this, agras_options, frame_id);
       read_lidar->InitAgrasLidar(agras_options, user_config_path);
       agras_source_ = read_lidar;
       lddc_ptr_->RegisterLds(read_lidar);
@@ -192,6 +197,7 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
       if (read_lidar->HasAgrasInput()) {
         throw std::runtime_error("This process already has an Agras data source");
       }
+      SelectRetailSdk();
       lddc_ptr_->RegisterLds(static_cast<Lds *>(read_lidar));
       if ((read_lidar->InitLdsLidar(user_config_path))) {
         DRIVER_INFO(*this, "Init lds lidar success!");
