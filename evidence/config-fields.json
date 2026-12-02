@@ -1,0 +1,1136 @@
+[
+  {
+    "uid": "0x00000001",
+    "bytes": 1,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00000002",
+    "bytes": 1,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00000003",
+    "bytes": 1,
+    "interpretation": "设备类型",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00000004",
+    "bytes": 1,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00000005",
+    "bytes": 1,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00000006",
+    "bytes": 1,
+    "interpretation": "线数，读到 4",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00000007",
+    "bytes": 14,
+    "interpretation": "序列号，去掉状态字段末尾填零后匹配",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00000008",
+    "bytes": 6,
+    "interpretation": "MAC，与状态推送逐字节匹配",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00000009",
+    "bytes": 14,
+    "interpretation": "14 B 文本形态，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0000000A",
+    "bytes": 14,
+    "interpretation": "默认序列号占位，组件归属待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0000000B",
+    "bytes": 14,
+    "interpretation": "默认序列号占位，组件归属待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0000000C",
+    "bytes": 14,
+    "interpretation": "默认序列号占位，组件归属待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0000000D",
+    "bytes": 14,
+    "interpretation": "默认序列号占位，组件归属待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0000000E",
+    "bytes": 1,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010001",
+    "bytes": 1,
+    "interpretation": "dev_idx",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010002",
+    "bytes": 1,
+    "interpretation": "ip_mode",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010003",
+    "bytes": 4,
+    "interpretation": "配置 IPv4",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010004",
+    "bytes": 4,
+    "interpretation": "子网掩码",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010005",
+    "bytes": 4,
+    "interpretation": "默认网关",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010006",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010007",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010008",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010009",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001000A",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001000B",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001000C",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001000D",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001000E",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001000F",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010010",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010011",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010012",
+    "bytes": 1,
+    "interpretation": "状态 2 跨约 3 °C 及不同上电计数保持同值。与 01/02 的 24 B 同尾号字段分开，路径用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010013",
+    "bytes": 1,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010014",
+    "bytes": 1,
+    "interpretation": "imu_en",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010015",
+    "bytes": 1,
+    "interpretation": "coord_type",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010016",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010017",
+    "bytes": 1,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010018",
+    "bytes": 1,
+    "interpretation": "状态 2 跨约 18 °C 及不同上电计数保持同值。同尾号状态项为 00，端口用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010019",
+    "bytes": 4,
+    "interpretation": "host_msg_ip",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001001A",
+    "bytes": 2,
+    "interpretation": "host_msg_port",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001001B",
+    "bytes": 4,
+    "interpretation": "host_pcl_ip",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001001C",
+    "bytes": 2,
+    "interpretation": "host_pcl_port",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001001D",
+    "bytes": 4,
+    "interpretation": "host_imu_ip",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001001E",
+    "bytes": 2,
+    "interpretation": "host_imu_port",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001001F",
+    "bytes": 1,
+    "interpretation": "sample_mode",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010020",
+    "bytes": 1,
+    "interpretation": "pattern_mode",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010021",
+    "bytes": 1,
+    "interpretation": "pcl_data_type",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010022",
+    "bytes": 1,
+    "interpretation": "tgt_state",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010023",
+    "bytes": 1,
+    "interpretation": "roi_en",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010024",
+    "bytes": 4,
+    "interpretation": "roi_cfg0.yaw_start",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010025",
+    "bytes": 4,
+    "interpretation": "roi_cfg0.yaw_stop",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010026",
+    "bytes": 4,
+    "interpretation": "roi_cfg0.pitch_start",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010027",
+    "bytes": 4,
+    "interpretation": "roi_cfg0.pitch_stop",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010028",
+    "bytes": 4,
+    "interpretation": "roi_cfg0.rsvd",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00010029",
+    "bytes": 4,
+    "interpretation": "roi_cfg1.yaw_start",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001002A",
+    "bytes": 4,
+    "interpretation": "roi_cfg1.yaw_stop",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001002B",
+    "bytes": 4,
+    "interpretation": "roi_cfg1.pitch_start",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001002C",
+    "bytes": 4,
+    "interpretation": "roi_cfg1.pitch_stop",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001002D",
+    "bytes": 4,
+    "interpretation": "roi_cfg1.rsvd",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001002E",
+    "bytes": 2,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0001002F",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020001",
+    "bytes": 4,
+    "interpretation": "扫描光路模型中的候选速度参数；实际电机转速未经转速计验证。",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020002",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020003",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020004",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020005",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020006",
+    "bytes": 4,
+    "interpretation": "扫描光路模型中的候选速度参数；实际电机转速未经转速计验证。",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020007",
+    "bytes": 4,
+    "interpretation": "1050，接近一次高速切换的状态耗时，实际用途待证",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020008",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020009",
+    "bytes": 4,
+    "interpretation": "1050，与 0x00020007 相同，两项分工待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0002000A",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0002000B",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0002000C",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0002000D",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0002000E",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0002000F",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020010",
+    "bytes": 164,
+    "interpretation": "164 B 全零块，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020011",
+    "bytes": 164,
+    "interpretation": "164 B 全零块，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020012",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020013",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020014",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020015",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020016",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020017",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020018",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00020019",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030001",
+    "bytes": 4,
+    "interpretation": "整数 35，35 mm 附近无非零坐标可用于比对",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030002",
+    "bytes": 4,
+    "interpretation": "浮点 143.831，144 mm 两侧未见明显的标签或非零反射率比例突变",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030003",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030004",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030005",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030006",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030007",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030008",
+    "bytes": 4,
+    "interpretation": "浮点 740.02，接近标签高位渐变中点，固定距离硬阈值解释与录包不符",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030009",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0003000A",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0003000B",
+    "bytes": 4,
+    "interpretation": "浮点 340.098，340 mm 两侧未见明显的标签或非零反射率比例突变",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0003000C",
+    "bytes": 4,
+    "interpretation": "浮点 454.082，454 mm 两侧未见明显的标签或非零反射率比例突变",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0003000D",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0003000E",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0003000F",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030010",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030011",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030012",
+    "bytes": 4,
+    "interpretation": "整数 100,000，单位待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030013",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00030014",
+    "bytes": 4,
+    "interpretation": "浮点 118.627，近距非零反射率比例逐渐变化，119 mm 未发现独立边界",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040001",
+    "bytes": 48,
+    "interpretation": "12 项递增表，首项 44。平面实录未支持 59、82、103 cm 是成品标签突变边界",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040002",
+    "bytes": 16,
+    "interpretation": "4 项递增表。20 cm 以下仍输出非零点，2 m 平面对照少，6、12 m 无覆盖",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040003",
+    "bytes": 48,
+    "interpretation": "与 0x00040001 同长，数值为 192–210，尚无输出反射率对应",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040004",
+    "bytes": 16,
+    "interpretation": "与 0x00040002 同长，数值为 196–206，尚无输出反射率对应",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040005",
+    "bytes": 48,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040006",
+    "bytes": 16,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040007",
+    "bytes": 96,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040008",
+    "bytes": 32,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040009",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004000A",
+    "bytes": 4,
+    "interpretation": "整数 75，接近 0x00040020 四条候选二次式的峰顶横坐标",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004000B",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004000C",
+    "bytes": 4,
+    "interpretation": "视野占位反射率候选，与独立 ROI 录包吻合，固件取值位置待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004000D",
+    "bytes": 4,
+    "interpretation": "两次零坐标带反射率 63，标签均为 C7。可排除成品反射率的全局上限，内部用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004000E",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004000F",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040010",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040011",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040012",
+    "bytes": 96,
+    "interpretation": "四条候选记录的第二列与 0x00040020 在 x=40 的预测值接近",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040013",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040014",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040015",
+    "bytes": 4,
+    "interpretation": "暂按标称盲区起点 160° 记录。实测约 159°。不建议写入",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040016",
+    "bytes": 4,
+    "interpretation": "暂按标称盲区宽度 80° 记录。实测约 90°。不建议写入",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040017",
+    "bytes": 4,
+    "interpretation": "暂按标称盲区终点 240° 记录。实测约 248°。不建议写入",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040018",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040019",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004001A",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004001B",
+    "bytes": 4,
+    "interpretation": "整数 200,000，与全周点槽数相同，字段用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004001C",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004001D",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004001E",
+    "bytes": 4,
+    "interpretation": "20,000，与全周 100 ms 名义槽数一致。存档点包无对应的帧边界",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0004001F",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00040020",
+    "bytes": 64,
+    "interpretation": "四组二次系数候选，与 0x00040012、0x0004000A 有数值对应。成品反射率作输入的留出检验未稳定复现",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050001",
+    "bytes": 4,
+    "interpretation": "2500，与 0x00050014 作差后与状态 2 的方位周期吻合",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050002",
+    "bytes": 4,
+    "interpretation": "20,000，与全周 100 ms 名义槽数一致。存档点包无对应的帧边界",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050003",
+    "bytes": 4,
+    "interpretation": "整数 200,000，与全周点槽数相同，字段用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050004",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050005",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050006",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050007",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050008",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050009",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0005000A",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0005000B",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0005000C",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0005000D",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0005000E",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0005000F",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050010",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050011",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050012",
+    "bytes": 4,
+    "interpretation": "八条点流共 1,082 个点槽反射率超过 155。排除成品反射率上限，内部用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050013",
+    "bytes": 4,
+    "interpretation": "20，接近两次换档的 09 到目标状态间隔，用途待证",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050014",
+    "bytes": 4,
+    "interpretation": "15，与 0x00050001 联合验证，调速修正用途待证",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050016",
+    "bytes": 4,
+    "interpretation": "用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00050017",
+    "bytes": 64,
+    "interpretation": "四行重复成对。未在存档点包里复现对应的逐束毫米标签边界，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00060001",
+    "bytes": 4,
+    "interpretation": "整数 4，与实测支持的入射束数量吻合",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060002",
+    "bytes": 4,
+    "interpretation": "整数 5，与复现出射方向的界面数量吻合",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060003",
+    "bytes": 48,
+    "interpretation": "四束机身固定的入射方向，逐槽出射方向有实录对照",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060004",
+    "bytes": 20,
+    "interpretation": "模型的界面折射率比值及 −1 反射标记，逐槽出射方向有实录对照",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060005",
+    "bytes": 180,
+    "interpretation": "五个光学界面的旋转法向系数，逐槽出射方向有实录对照",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060006",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060007",
+    "bytes": 12,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060008",
+    "bytes": 36,
+    "interpretation": "3×3 float32 单位矩阵。点云配准与陀螺旋转支持同轴输出，字段在固件中的用途待证",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060009",
+    "bytes": 16,
+    "interpretation": "四个小端整数。逐束测距、扫描时序及重排后的角度拟合不足以定用途。倒数增益改善暗回波，在亮回波中变差",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x0006000A",
+    "bytes": 16,
+    "interpretation": "逐束测距校正候选。按 1 ps/计数 折算，9 段均降低距离残差。按反射率增益或倒数增益修正，28 段均变差。实际单位、槽序和固件用途待证",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x0006000B",
+    "bytes": 2,
+    "interpretation": "工厂组日期时间的年，记录事件待查",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x0006000C",
+    "bytes": 1,
+    "interpretation": "工厂组日期时间的月",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x0006000D",
+    "bytes": 1,
+    "interpretation": "工厂组日期时间的日",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x0006000E",
+    "bytes": 1,
+    "interpretation": "工厂组日期时间的时",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x0006000F",
+    "bytes": 1,
+    "interpretation": "工厂组日期时间的分",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060010",
+    "bytes": 1,
+    "interpretation": "工厂组日期时间的秒",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060011",
+    "bytes": 1,
+    "interpretation": "用途待查",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00060012",
+    "bytes": 128,
+    "interpretation": "设备 SN 和 Unix 秒绑定记录。用户陀螺标定、软重启和后续合并写入前后均同值，具体工序及尾部 64 B 待查",
+    "protected_optical_bank": true
+  },
+  {
+    "uid": "0x00070001",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00070002",
+    "bytes": 4,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00070003",
+    "bytes": 1,
+    "interpretation": "已知陀螺零偏改动前后读回均为 AA。该值是否为标定有效标志待证",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00070004",
+    "bytes": 12,
+    "interpretation": "XYZ 陀螺零偏，rad/s，已验证设备写入及软重启保留",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00070005",
+    "bytes": 12,
+    "interpretation": "XYZ 加速度计零偏，g，已验证读取",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00070006",
+    "bytes": 64,
+    "interpretation": "64 B 全零块，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00070007",
+    "bytes": 1,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00070008",
+    "bytes": 1,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x00070009",
+    "bytes": 1,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0007000A",
+    "bytes": 1,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  },
+  {
+    "uid": "0x0007000B",
+    "bytes": 1,
+    "interpretation": "全零，用途待查",
+    "protected_optical_bank": false
+  }
+]

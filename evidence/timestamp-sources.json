@@ -1,0 +1,26 @@
+[
+  {
+    "dataset": "startup",
+    "archive_format": "pcap",
+    "archive_sha256": "f599e9899f647ef3b461b3b986aca8573d908f0af7f9756d89b02930cf46251d",
+    "rows": 11394,
+    "published_file": "startup-timestamps.csv.gz",
+    "published_sha256": "fc1cce8c6d1b07c2fea04c794d43b713abc9126cef5f7061430381ab03faffa6"
+  },
+  {
+    "dataset": "ptp",
+    "archive_format": "pcap",
+    "archive_sha256": "910592000c34d560208e32c287bf79a2af201bf115bcced9b780158c0fd27a33",
+    "rows": 63896,
+    "published_file": "ptp-timestamps.csv.gz",
+    "published_sha256": "891471805266960932fa913ee9015d2d4737a00efe50734a4315986c970c39b0"
+  },
+  {
+    "dataset": "pps",
+    "archive_format": "npz",
+    "archive_sha256": "8d3911c5d7731efdf3df22156210a78685caf8fff7a486dbd57a184852f3c08e",
+    "rows": 106063,
+    "published_file": "pps-timestamps.csv.gz",
+    "published_sha256": "baf646420ab114195e3ec6bfb737b79bdd2506de22ad6e01c8c2d32b2d52d6a0"
+  }
+]

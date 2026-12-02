@@ -47,7 +47,7 @@ DEVICE_GYRO_UID = 0x00070004
 DEVICE_GYRO_FORMAT = struct.Struct("<fff")
 VERIFIED_GYRO_APP = bytes((26, 1, 1, 46))
 CONTROL_ERRORS = (OSError, ValueError, DeviceError, ProtocolError)
-BENCH_DIR = Path("G:/CodexResearch/t100_live_bench")
+BENCH_DIR = ROOT / "captures"
 
 
 def read_device_gyro_bias(client):
@@ -471,12 +471,13 @@ class PreviewReceiver(StreamReceiver):
 
 
 class ScanMode:
-    def __init__(self, source, bind, receiver):
+    def __init__(self, source, bind, receiver, record_control=None):
         self.source = source
         self.receiver = receiver
         self.lock = threading.Lock()
         self.saved_roi = 1
         self.client = Client(source, timeout=0.7, bind=bind)
+        self.record_control = record_control
         self.stop_event = threading.Event()
         self.telemetry = threading.Thread(target=self.watch_telemetry, name="t100-telemetry", daemon=True)
 
@@ -505,6 +506,8 @@ class ScanMode:
                         continue
                     try:
                         frame = Frame.decode(raw)
+                        if self.record_control and frame.command in ("01/02", "00/68", "32/57"):
+                            self.record_control(raw, source, client.socket.getsockname())
                         if (frame.command_set, frame.command_id) != (1, 2):
                             continue
                         self.receiver.update_status(decode_status(frame.payload))
@@ -734,7 +737,7 @@ class BenchRecording:
 
     def drain(self, writer, host):
         buffer = self.pending
-        counts = {"point_packets": 0, "imu_packets": 0}
+        counts = {"point_packets": 0, "imu_packets": 0, "control_packets": 0}
         try:
             while time.monotonic() < self.deadline or not buffer.empty():
                 try:
@@ -742,7 +745,8 @@ class BenchRecording:
                 except Empty:
                     continue
                 writer.write(payload, source, (host, port))
-                counts["point_packets" if port == POINT_PORT else "imu_packets"] += 1
+                kind = {POINT_PORT: "point_packets", IMU_PORT: "imu_packets"}.get(port, "control_packets")
+                counts[kind] += 1
         except OSError as exc:
             with self.lock:
                 self.result["error"] = str(exc)
@@ -964,10 +968,9 @@ def main():
     parser.add_argument("--bind", default="0.0.0.0", help="local IPv4 address (all interfaces by default for link recovery)")
     parser.add_argument("--source", default="192.168.1.10", help="LiDAR IPv4 address")
     parser.add_argument("--port", type=int, default=18766, help="localhost HTTP port")
-    bench_available = BENCH_DIR.parent.is_dir()
-    parser.add_argument("--capture-dir", type=Path, default=BENCH_DIR / "web_recordings" if bench_available else None)
+    parser.add_argument("--capture-dir", type=Path, default=BENCH_DIR / "web_recordings")
     gyro_options = parser.add_mutually_exclusive_group()
-    gyro_options.add_argument("--gyro-default", type=Path, default=BENCH_DIR / "gyro_default.json" if bench_available else None,
+    gyro_options.add_argument("--gyro-default", type=Path, default=BENCH_DIR / "gyro_default.json",
                               help="host-side IMU calibration JSON for this LiDAR")
     gyro_options.add_argument("--no-host-gyro", action="store_true", help="skip loading host-side bias at startup")
     gyro_options.add_argument("--gyro-session", type=Path, help="restore an exported idle or completed web calibration session")
@@ -991,7 +994,7 @@ def main():
                     receiver.attitude.restore_calibration(saved["calibration"])
                 receiver.start()
                 server.receiver = receiver
-                server.scan_mode = ScanMode(args.source, args.bind, receiver)
+                server.scan_mode = ScanMode(args.source, args.bind, receiver, server.recording.enqueue)
                 try:
                     server.scan_mode.start()
                     server.page = page

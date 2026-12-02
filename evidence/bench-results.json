@@ -1,0 +1,704 @@
+{
+  "mode_roi_separation": {
+    "source_sha256": "990324dca54f41769cafbd6f5a05a3ce52f92dbf3b32d3a8db4d7800059d9f5f",
+    "result": {
+      "boot": {
+        "packet_duration_us": [
+          316.3,
+          316.3
+        ],
+        "previous_blind_total_degrees": 86,
+        "previous_blind_covered_1deg_bins": 0,
+        "previous_blind_valid_points_s": 0.0,
+        "acceleration_rms_28_31hz_m_s2": 0.007483998255880455,
+        "gyro_rms_28_31hz_rad_s": 0.0005584760279650662
+      },
+      "roi_only": {
+        "packet_duration_us": [
+          475.0,
+          475.0
+        ],
+        "previous_blind_total_degrees": 86,
+        "previous_blind_covered_1deg_bins": 86,
+        "previous_blind_valid_points_s": 23891.833333333332,
+        "acceleration_rms_28_31hz_m_s2": 0.0037439047267250965,
+        "gyro_rms_28_31hz_rad_s": 0.00042520197914990834
+      },
+      "target_only": {
+        "packet_duration_us": [
+          316.3,
+          316.3
+        ],
+        "previous_blind_total_degrees": 86,
+        "previous_blind_covered_1deg_bins": 0,
+        "previous_blind_valid_points_s": 0.0,
+        "acceleration_rms_28_31hz_m_s2": 0.07396876380505056,
+        "gyro_rms_28_31hz_rad_s": 0.002309558369800252
+      },
+      "restored": {
+        "packet_duration_us": [
+          316.3,
+          316.3
+        ],
+        "previous_blind_total_degrees": 86,
+        "previous_blind_covered_1deg_bins": 0,
+        "previous_blind_valid_points_s": 0.0,
+        "acceleration_rms_28_31hz_m_s2": 0.0035761253485119666,
+        "gyro_rms_28_31hz_rad_s": 0.0002728020700134999
+      }
+    }
+  },
+  "web_heading": {
+    "source_sha256": "93f9c8430b84a81511b39830ee6af813d8cf10548682493bd101bc7bb13a5d71",
+    "result": {
+      "calibration": {
+        "elapsed_s": 60.00012025,
+        "samples": 11925,
+        "max_sample_gap_ms": 151.76872,
+        "seq_missing": 40,
+        "mean_acc_norm_g": 0.9984270234291327
+      },
+      "validation": [
+        {
+          "elapsed_s": 29.98321365,
+          "samples": 5969,
+          "seq_missing": 3,
+          "old": {
+            "final_deg": 47.13399309423843,
+            "peak_abs_deg": 47.13796839665173
+          },
+          "calibrated": {
+            "final_deg": 1.878353645353225,
+            "peak_abs_deg": 1.9276389905447338
+          }
+        },
+        {
+          "elapsed_s": 29.98843885,
+          "samples": 5980,
+          "seq_missing": 7,
+          "old": {
+            "final_deg": 46.28764509820588,
+            "peak_abs_deg": 46.28764509820588
+          },
+          "calibrated": {
+            "final_deg": 0.9880887243000884,
+            "peak_abs_deg": 1.0191614999945726
+          }
+        }
+      ]
+    }
+  },
+  "five_minute_by_mode": {
+    "source_sha256": "45f2affcab1ab0b239d76e7e1d6850cddd7fb1a0d9ad6e379b2a8164430ac328",
+    "result": [
+      {
+        "mode": 2,
+        "pcap_sha256": "346cd47afe9275d70e31999024b830eb0f0b2edaaf0cc7690df6d75f9173156f",
+        "packet_checks": {
+          "missing_sequence": 21,
+          "identical_neighbor_measurement": 5596
+        },
+        "samples": 59973,
+        "accepted_samples": 59973,
+        "elapsed_s": 299.96616616,
+        "sample_rate_hz": 199.92921457685773,
+        "max_gap_s": 0.03977527,
+        "median_interval_s": 0.004867995,
+        "bias_block_std_deg_s": [
+          0.027744492809665077,
+          0.006858810471676628,
+          0.012927793664035141
+        ],
+        "acc_norm_g": 1.001392417862658,
+        "yaw_bias_deg_min": -0.16325149588084964,
+        "arw": [
+          {
+            "deg_sqrt_h": 0.3673788338600541,
+            "slope": -0.44847646214027315,
+            "tau_start_s": 0.02,
+            "tau_end_s": 1.28
+          },
+          {
+            "deg_sqrt_h": 0.30683824151803896,
+            "slope": -0.5837299382192533,
+            "tau_start_s": 0.02,
+            "tau_end_s": 1.28
+          },
+          {
+            "deg_sqrt_h": 0.2788603662906104,
+            "slope": -0.5541617721598,
+            "tau_start_s": 0.02,
+            "tau_end_s": 1.28
+          }
+        ]
+      },
+      {
+        "mode": 1,
+        "pcap_sha256": "a4d7543d9b96798d5f6d1464bc7ad4d254b9d56815b650aceefd9e0d2f614292",
+        "packet_checks": {
+          "missing_sequence": 5,
+          "identical_neighbor_measurement": 5657
+        },
+        "samples": 59992,
+        "accepted_samples": 59992,
+        "elapsed_s": 299.98046974000005,
+        "sample_rate_hz": 199.9830190678599,
+        "max_gap_s": 0.01993873,
+        "median_interval_s": 0.0048844100000000005,
+        "bias_block_std_deg_s": [
+          0.047798331776287985,
+          0.011513160017534245,
+          0.02292691822755191
+        ],
+        "acc_norm_g": 1.0013881760141268,
+        "yaw_bias_deg_min": -0.26960404116552544,
+        "arw": [
+          {
+            "deg_sqrt_h": 0.8307706349393857,
+            "slope": -0.5988368574749648,
+            "tau_start_s": 0.07999999999999999,
+            "tau_end_s": 1.28
+          },
+          {
+            "deg_sqrt_h": 0.36197608298054507,
+            "slope": -0.6239287351362671,
+            "tau_start_s": 0.07999999999999999,
+            "tau_end_s": 1.28
+          },
+          {
+            "deg_sqrt_h": 0.5471940228174942,
+            "slope": -0.5298451289015773,
+            "tau_start_s": 0.04000000000000001,
+            "tau_end_s": 1.28
+          }
+        ]
+      }
+    ]
+  },
+  "thermal_write_and_soft_reboot": {
+    "source_sha256": "3e59165840203f6ec1adfb10bba5b5aea94130ac93f4672ccb9f0c8e08e2fd49",
+    "result": {
+      "mode": 2,
+      "after_reboot_mode": 2,
+      "after_reboot_temperature_c": 62.25,
+      "recovery_s": 13.77,
+      "end_temperature_c": 62.38,
+      "followup_temperature_before_c": 62.38,
+      "followup_temperature_after_c": 62.5,
+      "value_changed": true,
+      "immediate_readback_matches": true,
+      "readback_after_soft_reboot_matches": true,
+      "before": {
+        "pcap_sha256": "dab39773ec011aa6c1266c4c3423aeeba786a983d91efc281a7a780a783780ac",
+        "state": "pending",
+        "samples": 2000,
+        "elapsed_s": 9.99611481,
+        "accepted_samples": 2000,
+        "sample_rate_hz": 199.97769513413581,
+        "bias_deg_s": [
+          -0.22999848042223603,
+          0.05494786169844651,
+          0.14475199801638652
+        ],
+        "yaw_bias_deg_min": 2.3837210687628825,
+        "residual_norm_deg_s": 0.277257478585349
+      },
+      "after": {
+        "pcap_sha256": "edbe77b0889cdb6275f44bf83fc96142dfc2434a8b58c9f08c7c2602d22cc0bb",
+        "state": "motion",
+        "samples": 3358,
+        "elapsed_s": 17.97595086,
+        "accepted_samples": 1932,
+        "sample_rate_hz": 186.74950917172234,
+        "residual_norm_deg_s": null
+      },
+      "followup": {
+        "pcap_sha256": "07bd35b6df46b7a14f7ac47d397f6b64e5bbd01d3caf6fdb7e19f0d0459bfb04",
+        "state": "pending",
+        "samples": 5834,
+        "elapsed_s": 29.985591200000002,
+        "accepted_samples": 5834,
+        "sample_rate_hz": 194.52676324087284,
+        "bias_deg_s": [
+          0.04845622534799822,
+          -0.015653513026958204,
+          -0.006812539953587526
+        ],
+        "yaw_bias_deg_min": -0.9212258153821784,
+        "residual_norm_deg_s": 0.05137556759472699
+      }
+    }
+  },
+  "state_query_and_push": {
+    "source_sha256": "0b7575e624e88c64a47d877cc02f2a9aba70ec87b7e6680612c437c90d353b2c",
+    "result": {
+      "frames": 90,
+      "pair_count": 45,
+      "independent_states": {
+        "(2, 0, 2)": 38,
+        "(1, 0, 6)": 1,
+        "(1, 0, 1)": 6
+      },
+      "minmax_gap_us": [
+        0.0,
+        1000.0
+      ],
+      "minmax_interval_ms": [
+        999.0,
+        2011.0
+      ]
+    }
+  },
+  "uid_coverage": {
+    "source_sha256": "ca5a1b88bbb5b9d2b0f5a3931c3db261af8eb166723230aeeeb929b565007bb9",
+    "result": {
+      "phase": "read interrupted (1 consecutive failures)",
+      "covered_32bit": 2908143456,
+      "total_32bit": 4294967296,
+      "hits_in_remaining_range": 0
+    }
+  },
+  "l1_host_clock_comparison": {
+    "source_sha256": "6cea5d0b9e5d1a2cf0c69acc7cd0c09ec23d8bafa052bd84c4499c802ea64107",
+    "result": {
+      "successful_cases": 154,
+      "range_rejections": 4,
+      "ring_records": 20,
+      "native_message_names": [
+        "22/5B",
+        "0F/74",
+        "00/68"
+      ]
+    }
+  },
+  "pps_b4": {
+    "source_sha256": "f099db456431540a6e74033ca11d1c0c7e1c6112abceb4664347a9dba817be04",
+    "result": {
+      "wire_time_commands": 24,
+      "stream_types": {
+        "60001": {
+          "0": 3106,
+          "2": 81324
+        },
+        "60003": {
+          "0": 197,
+          "2": 5198
+        }
+      },
+      "status_sources": {
+        "0": 1,
+        "2": 26
+      },
+      "pico_period_us_range": [
+        999998,
+        1000000
+      ],
+      "paired_acks": 0,
+      "matched_gps_utc_seconds": 22,
+      "wire_pcap_sha256": "1719c915d559a8acb5728474f2628fed406258c5dc23fd6641f0b3b8a93e346c"
+    }
+  },
+  "gptp_1": {
+    "source_sha256": "da97a872b17b69f8b6a801f2e24c12de28c5733ecc1a6f1d20ab19d2b7c28dde",
+    "result": {
+      "wire_pcap_sha256": "f90e3bf3fcc622aedf63e4a820d2cfda2c36f8a983609eefa1df6a652363d12e",
+      "complete_sync_follow_pairs": 176,
+      "complete_device_peer_delay_exchanges": 22,
+      "separate_udp_ptp_packets": 0,
+      "matched_follow_up_state_samples": 0,
+      "distinct_follow_ups_reported_in_state": 0
+    }
+  },
+  "gptp_2": {
+    "source_sha256": "c363b8665c7d39c79c782820412e396dc059932c16b642ed61a0f1100422cd34",
+    "result": {
+      "wire_pcap_sha256": "560625b660a7e36f10748d100069d7b34998126bc636db9e338a1441c8757c5a",
+      "complete_sync_follow_pairs": 176,
+      "complete_device_peer_delay_exchanges": 22,
+      "separate_udp_ptp_packets": 0,
+      "matched_follow_up_state_samples": 28,
+      "distinct_follow_ups_reported_in_state": 23
+    }
+  },
+  "startup_full_restore": {
+    "source_sha256": "cbcfb3ea470ff630bfb06e45edd5d7580ab390c5d698c5f739488d9706ea32a3",
+    "result": {
+      "boot": {
+        "elapsed_s": 6.0,
+        "point_packets": 18578,
+        "imu_packets_crc_valid": 1094,
+        "point_pps": 3096.3333333333335,
+        "imu_pps": 182.33333333333334,
+        "udp_payload_mbps": 34.27104,
+        "raw_points": 1783488,
+        "valid_points": 889739,
+        "valid_points_per_s": 148289.83333333334,
+        "valid_fraction": 0.4988757984354254,
+        "covered_azimuth_bins": 273,
+        "point_sequence": {
+          "gap_slots": 0,
+          "duplicates": 0,
+          "backward": 0
+        },
+        "imu_sequence": {
+          "gap_slots": 0,
+          "duplicates": 0,
+          "backward": 0
+        },
+        "boot_gap_comparison": {
+          "sector_deg": [
+            159,
+            246
+          ],
+          "inside_valid_per_s": 0.0,
+          "outside_valid_per_s": 148289.83333333334
+        }
+      },
+      "full": {
+        "elapsed_s": 6.0,
+        "point_packets": 12500,
+        "imu_packets_crc_valid": 1200,
+        "point_pps": 2083.3333333333335,
+        "imu_pps": 200.0,
+        "udp_payload_mbps": 23.096,
+        "raw_points": 1200000,
+        "valid_points": 867344,
+        "valid_points_per_s": 144557.33333333334,
+        "valid_fraction": 0.7227866666666667,
+        "covered_azimuth_bins": 360,
+        "point_sequence": {
+          "gap_slots": 0,
+          "duplicates": 0,
+          "backward": 0
+        },
+        "imu_sequence": {
+          "gap_slots": 0,
+          "duplicates": 0,
+          "backward": 0
+        },
+        "boot_gap_comparison": {
+          "sector_deg": [
+            159,
+            246
+          ],
+          "inside_valid_per_s": 44694.333333333336,
+          "outside_valid_per_s": 99863.0
+        }
+      },
+      "restored": {
+        "elapsed_s": 6.0,
+        "point_packets": 18430,
+        "imu_packets_crc_valid": 1089,
+        "point_pps": 3071.6666666666665,
+        "imu_pps": 181.5,
+        "udp_payload_mbps": 33.99832,
+        "raw_points": 1769280,
+        "valid_points": 876328,
+        "valid_points_per_s": 146054.66666666666,
+        "valid_fraction": 0.4953020437692169,
+        "covered_azimuth_bins": 273,
+        "point_sequence": {
+          "gap_slots": 174,
+          "duplicates": 0,
+          "backward": 0
+        },
+        "imu_sequence": {
+          "gap_slots": 12,
+          "duplicates": 0,
+          "backward": 0
+        },
+        "boot_gap_comparison": {
+          "sector_deg": [
+            159,
+            246
+          ],
+          "inside_valid_per_s": 0.0,
+          "outside_valid_per_s": 146054.66666666666
+        }
+      }
+    }
+  },
+  "trajectory_capture": {
+    "source_sha256": "3a4565e74f6dd99707841a3d3d45cdb1f4608df70d637806c3b159ad8fcac991",
+    "result": [
+      {
+        "target": 2,
+        "seconds": 8,
+        "packets": 18251,
+        "queue_dropped": 0,
+        "point_packets": 16653,
+        "imu_packets": 1598,
+        "pattern_mode": 0
+      },
+      {
+        "target": 1,
+        "seconds": 8,
+        "packets": 18266,
+        "queue_dropped": 0,
+        "point_packets": 16666,
+        "imu_packets": 1600,
+        "pattern_mode": 0
+      },
+      {
+        "target": 2,
+        "seconds": 8,
+        "packets": 18258,
+        "queue_dropped": 0,
+        "point_packets": 16659,
+        "imu_packets": 1599,
+        "pattern_mode": 0
+      }
+    ]
+  },
+  "optical_model_holdout": {
+    "source_sha256": "a80716bc5cfa8d67b2493780593b706874f04551f02eec67589d70008f8b8543",
+    "result": {
+      "model_elevation_bounds_deg": [
+        -7.219423321515255,
+        52.17402503540848
+      ],
+      "tests": [
+        {
+          "state": 2,
+          "held_out_count": 28035,
+          "held_out_3d_ray_error_p50_p90_p99_deg": [
+            1.891169970801013,
+            5.294728365052876,
+            7.699209758514382
+          ]
+        },
+        {
+          "state": 1,
+          "held_out_count": 28711,
+          "held_out_3d_ray_error_p50_p90_p99_deg": [
+            2.4638521872765424,
+            5.682495635363946,
+            7.952328022547406
+          ]
+        },
+        {
+          "state": 2,
+          "held_out_count": 29467,
+          "held_out_3d_ray_error_p50_p90_p99_deg": [
+            1.9382867459479949,
+            5.399393054019198,
+            7.734656800123987
+          ]
+        }
+      ]
+    }
+  },
+  "range_hypothesis_holdout": {
+    "source_sha256": "6049648750b1bfbb18c1e5c0fead685af4723e9f56e808d2d98d0fef16f9a075",
+    "result": {
+      "new_distinct_point_files": 42,
+      "assumed_mm_per_ps": 0.14989622900000002,
+      "archives": [
+        {
+          "reported_points": 998016,
+          "cells": 10,
+          "matched_points": 425,
+          "rms_before_mm": 1.1377878732137834,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 1.4606038123757863,
+              "-1": 2.23671600221387
+            },
+            "0x0006000a": {
+              "1": 0.7439434835835967,
+              "-1": 1.6324212713677693
+            }
+          }
+        },
+        {
+          "reported_points": 5596800,
+          "cells": 20,
+          "matched_points": 811,
+          "rms_before_mm": 1.0604267449911493,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 1.1343779475892881,
+              "-1": 2.3471974602554746
+            },
+            "0x0006000a": {
+              "1": 0.8697638002033166,
+              "-1": 1.4565882465393938
+            }
+          }
+        },
+        {
+          "reported_points": 2998944,
+          "cells": 19,
+          "matched_points": 840,
+          "rms_before_mm": 0.3613212072139987,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 1.2874058453950765,
+              "-1": 1.7750582247434419
+            },
+            "0x0006000a": {
+              "1": 0.33231495511419373,
+              "-1": 0.8830636586840084
+            }
+          }
+        },
+        {
+          "reported_points": 2997120,
+          "cells": 20,
+          "matched_points": 731,
+          "rms_before_mm": 1.128566747562541,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 1.3365103787823738,
+              "-1": 2.30395427412012
+            },
+            "0x0006000a": {
+              "1": 0.8914987984445266,
+              "-1": 1.5432706583407596
+            }
+          }
+        },
+        {
+          "reported_points": 798336,
+          "cells": 11,
+          "matched_points": 404,
+          "rms_before_mm": 2.336646265549327,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 2.793398484608043,
+              "-1": 2.768374239372688
+            },
+            "0x0006000a": {
+              "1": 2.186754931147344,
+              "-1": 2.6013579217073874
+            }
+          }
+        },
+        {
+          "reported_points": 799296,
+          "cells": 10,
+          "matched_points": 371,
+          "rms_before_mm": 2.284651861907441,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 1.6127177431745892,
+              "-1": 3.5193109017967883
+            },
+            "0x0006000a": {
+              "1": 2.049649540961352,
+              "-1": 2.620559796033467
+            }
+          }
+        },
+        {
+          "reported_points": 1597920,
+          "cells": 15,
+          "matched_points": 606,
+          "rms_before_mm": 1.4769000252144078,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 1.068626642324068,
+              "-1": 2.787049326921469
+            },
+            "0x0006000a": {
+              "1": 1.0773592520058526,
+              "-1": 1.9572667258679382
+            }
+          }
+        },
+        {
+          "reported_points": 1598688,
+          "cells": 16,
+          "matched_points": 702,
+          "rms_before_mm": 1.6958556994365284,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 0.8119969265628386,
+              "-1": 3.1047791516139767
+            },
+            "0x0006000a": {
+              "1": 1.5254769217396713,
+              "-1": 2.0134303794713495
+            }
+          }
+        },
+        {
+          "reported_points": 5598624,
+          "cells": 23,
+          "matched_points": 895,
+          "rms_before_mm": 1.6873182022786815,
+          "rms_with_1ps_per_word_mm": {
+            "0x00060009": {
+              "1": 0.5653590010503452,
+              "-1": 3.1498562052631653
+            },
+            "0x0006000a": {
+              "1": 1.39929701618863,
+              "-1": 2.0893017774087337
+            }
+          }
+        }
+      ]
+    }
+  },
+  "uart_ch340_pin_waveform": {
+    "source_sha256": "d412df25b832402d30eecfc35fd25f9126947e50eca33279812020e2b794edc9",
+    "result": {
+      "verified_rx_count": 30,
+      "measured_bin_count": 28,
+      "actual_delay_us_range": [
+        654,
+        899835
+      ],
+      "pps_count": 32,
+      "pps_width_us_range": [
+        100001,
+        101882
+      ],
+      "gprmc_start_to_last_stop_sample_us": [
+        80038,
+        80050
+      ],
+      "point_and_imu_type_counts": {
+        "60001": {
+          "0": 98251
+        },
+        "60003": {
+          "0": 6279
+        }
+      },
+      "same_utc_gps_seconds": []
+    }
+  },
+  "uart_ch340_extended_waveform": {
+    "source_sha256": "548ea7c239725d22d2761ae0d7b4864f6d492e6ef31c7cfea95aab15ddeddd66",
+    "result": {
+      "verified_rmc_count": 552,
+      "measured_delay_bins_count": 551,
+      "measured_range_us": [
+        616,
+        899715
+      ],
+      "ten_example_delays_us": {
+        "0": 616,
+        "75": 75015,
+        "125": 124936,
+        "200": 199919,
+        "300": 299965,
+        "430": 429961,
+        "500": 500056,
+        "650": 650123,
+        "800": 799982,
+        "900": 899715
+      },
+      "pulse_width_us": [
+        100002,
+        100007
+      ],
+      "gprmc_start_to_last_stop_sample_us": [
+        80037,
+        80051
+      ]
+    }
+  }
+}

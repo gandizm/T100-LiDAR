@@ -1,0 +1,170 @@
+{
+  "startup": {
+    "points": {
+      "packets": 10396,
+      "time_type": 0,
+      "device": {
+        "backsteps": 0,
+        "duplicate_values": 0,
+        "step_ns_min_median_max": [
+          480000,
+          480000,
+          480000
+        ],
+        "second_boundaries": 5,
+        "skipped_seconds": 0
+      },
+      "host": {
+        "backsteps": 0,
+        "duplicate_values": 6109,
+        "step_ns_min_median_max": [
+          0,
+          0,
+          9999000
+        ],
+        "second_boundaries": 5,
+        "skipped_seconds": 0
+      },
+      "nonconsecutive_sequences": 0
+    },
+    "imu": {
+      "packets": 998,
+      "time_type": 0,
+      "device": {
+        "backsteps": 0,
+        "duplicate_values": 0,
+        "step_ns_min_median_max": [
+          1736650,
+          4810490,
+          8393700
+        ],
+        "second_boundaries": 5,
+        "skipped_seconds": 0
+      },
+      "host": {
+        "backsteps": 0,
+        "duplicate_values": 2,
+        "step_ns_min_median_max": [
+          0,
+          5000000,
+          11998000
+        ],
+        "second_boundaries": 5,
+        "skipped_seconds": 0
+      },
+      "nonconsecutive_sequences": 0
+    }
+  },
+  "ptp": {
+    "points": {
+      "packets": 10415,
+      "time_type": 1,
+      "device": {
+        "backsteps": 0,
+        "duplicate_values": 0,
+        "step_ns_min_median_max": [
+          122382,
+          480000.0,
+          1614202
+        ],
+        "second_boundaries": 4,
+        "skipped_seconds": 0
+      },
+      "host": {
+        "backsteps": 0,
+        "duplicate_values": 6046,
+        "step_ns_min_median_max": [
+          0,
+          0.0,
+          6520000
+        ],
+        "second_boundaries": 5,
+        "skipped_seconds": 0
+      },
+      "nonconsecutive_sequences": 0
+    },
+    "imu": {
+      "packets": 1000,
+      "time_type": 1,
+      "device": {
+        "backsteps": 0,
+        "duplicate_values": 0,
+        "step_ns_min_median_max": [
+          2034250,
+          4962800,
+          8094510
+        ],
+        "second_boundaries": 4,
+        "skipped_seconds": 0
+      },
+      "host": {
+        "backsteps": 0,
+        "duplicate_values": 0,
+        "step_ns_min_median_max": [
+          999000,
+          5000000,
+          10520000
+        ],
+        "second_boundaries": 4,
+        "skipped_seconds": 0
+      },
+      "nonconsecutive_sequences": 0
+    }
+  },
+  "pps": {
+    "points": {
+      "packets": 68816,
+      "time_type": 2,
+      "device": {
+        "backsteps": 0,
+        "duplicate_values": 0,
+        "step_ns_min_median_max": [
+          319680,
+          319680,
+          364160
+        ],
+        "second_boundaries": 21,
+        "skipped_seconds": 0
+      },
+      "host": {
+        "backsteps": 0,
+        "duplicate_values": 53881,
+        "step_ns_min_median_max": [
+          0,
+          0,
+          7008400
+        ],
+        "second_boundaries": 22,
+        "skipped_seconds": 0
+      },
+      "nonconsecutive_sequences": 0
+    },
+    "imu": {
+      "packets": 4398,
+      "time_type": 2,
+      "device": {
+        "backsteps": 0,
+        "duplicate_values": 0,
+        "step_ns_min_median_max": [
+          378160,
+          4985180,
+          9321930
+        ],
+        "second_boundaries": 21,
+        "skipped_seconds": 0
+      },
+      "host": {
+        "backsteps": 0,
+        "duplicate_values": 4,
+        "step_ns_min_median_max": [
+          0,
+          4761800,
+          10446600
+        ],
+        "second_boundaries": 21,
+        "skipped_seconds": 0
+      },
+      "nonconsecutive_sequences": 0
+    }
+  }
+}
