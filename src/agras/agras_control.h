@@ -11,6 +11,11 @@ namespace livox_ros {
 
 using AgrasPushObserver = std::function<void(uint8_t, uint8_t, const uint8_t*, size_t)>;
 
+struct AgrasDestination {
+  std::array<uint8_t, 4> ip;  // IPv4 octets in network order.
+  uint16_t port;
+};
+
 // The Agras control socket is used by the device monitor only.
 class AgrasControl {
  public:
@@ -18,6 +23,7 @@ class AgrasControl {
   uint8_t ReadState(uint32_t key);
   void ReceivePush(int timeout_ms);
   std::vector<uint8_t> Read(uint32_t uid, unsigned size);
+  std::array<AgrasDestination, 2> ReadStreamDestinations();
   void Write(uint32_t uid, const std::vector<uint8_t>& value);
   void SetRoi(uint8_t mask);
   void SetTarget(uint8_t state);

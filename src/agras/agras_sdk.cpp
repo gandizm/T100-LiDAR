@@ -28,6 +28,7 @@
 namespace livox::lidar::agras {
 namespace {
 using livox_ros::AgrasControl;
+using livox_ros::AgrasDestination;
 using livox_ros::AgrasInput;
 using livox_ros::AgrasOptions;
 using Bytes = std::vector<uint8_t>;
@@ -98,6 +99,27 @@ bool Announce(Device& d, const Bytes& serial) {
   return true;
 }
 
+std::optional<AgrasDestination> PushedDestination(const Device& d, uint16_t key) {
+  const auto item = d.fields.find(key);
+  if (item == d.fields.end() || item->second.size() != 8) return std::nullopt;
+  const auto& bytes = item->second;
+  // Agras reserves the last two bytes. The sender's UDP port is observed separately.
+  return AgrasDestination{{bytes[0], bytes[1], bytes[2], bytes[3]}, U16(bytes.data() + 4)};
+}
+
+void WriteEndpoint(rapidjson::Writer<rapidjson::StringBuffer>& json, const char* name,
+                   uint32_t ip, uint16_t port) {
+  char address[INET_ADDRSTRLEN];
+  if (!inet_ntop(AF_INET, &ip, address, sizeof(address))) return;
+  json.Key(name);
+  json.StartObject();
+  json.Key("ip");
+  json.String(address);
+  json.Key("port");
+  json.Uint(port);
+  json.EndObject();
+}
+
 void Status(Device& d, uint8_t set, uint8_t command, const uint8_t* p, size_t size) {
   if (d.options.on_push) d.options.on_push(set, command, p, size);
   if (set != 1 || command != 2 || size < 4) return;
@@ -147,6 +169,23 @@ void Status(Device& d, uint8_t set, uint8_t command, const uint8_t* p, size_t si
   number("cur_work_state", kKeyCurWorkState, 1);
   number("core_temp", kKeyCoreTemp, 4);
   number("time_sync_type", kKeyTimeSyncType, 1);
+  json.Key("agras_streams");
+  json.StartObject();
+  for (bool imu : {false, true}) {
+    json.Key(imu ? "imu" : "point_cloud");
+    json.StartObject();
+    if (const auto configured = PushedDestination(d, imu ? kKeyLidarImuHostIpCfg :
+                                                          kKeyLidarPointDataHostIpCfg)) {
+      WriteEndpoint(json, "configured_destination", Load<uint32_t>(configured->ip.data()),
+                    configured->port);
+    }
+    if (const auto actual = d.input->ObservedStream(imu)) {
+      WriteEndpoint(json, "observed_source", d.handle, actual->source_port);
+      WriteEndpoint(json, "observed_destination", actual->destination_ip, actual->destination_port);
+    }
+    json.EndObject();
+  }
+  json.EndObject();
   json.EndObject();
   callback(d.handle, kCompatibleType, output.GetString(), context);
 }
@@ -252,15 +291,31 @@ livox_status Configure(Device& d, AgrasControl* control, uint16_t key, const Byt
   return kLivoxLidarStatusNotSupported;
 }
 
-Bytes Query(Device& d, const Bytes& request) {
+Bytes Query(Device& d, AgrasControl* control, const Bytes& request) {
   Bytes response{0, 0, 0};
   if (request.size() < 4 || request.size() != 4u + 2 * U16(request.data())) return {};
   const bool fresh = Clock::now() - d.last_status <= std::chrono::seconds(6);
+  std::optional<std::array<AgrasDestination, 2>> destinations;
   uint16_t count = 0;
   for (size_t offset = 4; offset < request.size(); offset += 2) {
     const auto key = U16(request.data() + offset);
     const auto found = d.fields.find(key);
     const Bytes* value = fresh && found != d.fields.end() ? &found->second : nullptr;
+    Bytes stream;
+    if (key == kKeyLidarPointDataHostIpCfg || key == kKeyLidarImuHostIpCfg) {
+      const bool imu = key == kKeyLidarImuHostIpCfg;
+      if (control && !destinations) destinations = control->ReadStreamDestinations();
+      const auto configured = destinations ? std::optional((*destinations)[imu]) :
+                              fresh ? PushedDestination(d, key) : std::nullopt;
+      // The standard host fields describe stored configuration even if the
+      // firmware is currently sending to a different destination.
+      if (!configured) return {};
+      stream.assign(configured->ip.begin(), configured->ip.end());
+      Append16(stream, configured->port);
+      const auto observed = d.input->ObservedStream(imu);
+      Append16(stream, observed ? observed->source_port : 0);
+      value = &stream;
+    }
     if (key == kKeySn && !value && !d.serial.empty()) value = &d.serial;
     if (!value) continue;
     Append16(response, key);
@@ -423,7 +478,7 @@ livox_status SendCommand(uint32_t handle, uint16_t command, const uint8_t* data,
     if (d->stopping) result = kLivoxLidarStatusNotConnected;
     else try {
       if (command == kCommandIDLidarGetInternalInfo) {
-        info = Query(*d, request);
+        info = Query(*d, control, request);
         result = info.empty() ? kLivoxLidarStatusTimeout : kLivoxLidarStatusSuccess;
       } else if (command == kCommandIDLidarRebootDevice && control) {
         control->Reboot();

@@ -14,7 +14,7 @@ from agras_loopback import packet
 from agras_telemetry_loopback import crc, frame, status_payload
 
 LIDAR = "127.0.0.2"
-HOST = "127.0.0.1"
+STREAM_DEST = "127.0.0.4"
 
 
 class Device:
@@ -25,9 +25,12 @@ class Device:
         self.peer = None
         self.writes = []
         self.reports = []
+        self.stream_queries = 0
         self.data = {
             7: b"BENCH-SDK2-001",
             0x10014: b"\x01", 0x10020: b"\0", 0x10021: b"\x01", 0x10023: b"\x01",
+            0x1001b: bytes([5, 1, 168, 192]), 0x1001c: struct.pack("<H", 56301),
+            0x1001d: bytes([5, 1, 168, 192]), 0x1001e: struct.pack("<H", 56401),
             0x70004: struct.pack("<fff", 0.001, 0.002, 0.003),
             0x70005: struct.pack("<fff", 0.01, 0.02, 0.03),
         }
@@ -52,6 +55,14 @@ class Device:
         elif key == (0x32, 0x12):
             uid, size = struct.unpack("<II", payload)
             reply = struct.pack("<BII", 0, uid, size) + self.data[uid]
+        elif key == (0x32, 0x42):
+            count, *uids = struct.unpack("<H4I", payload)
+            assert count == 4 and uids == list(range(0x1001b, 0x1001f))
+            reply = struct.pack("<BIH", 0, 0, count)
+            for uid in reversed(uids):
+                value = self.data[uid]
+                reply += struct.pack("<IH", uid, len(value)) + value
+            self.stream_queries += 1
         elif key == (0x32, 0x13):
             uid, size = struct.unpack_from("<II", payload)
             assert uid in self.data and len(self.data[uid]) == size
@@ -75,18 +86,24 @@ class Device:
         self.udp.sendto(frame(0x28, seq, 0x80, *key, reply), peer)
 
     def push(self):
-        if self.peer:
+        if self.peer and self.stream_queries:
             status = [(0x8002, bytes((26, 1, 1, 46))), (0x8006, bytes([self.state])),
                       (0x8007, struct.pack("<i", 6250)), (0x800c, b"\0"), (0x8010, b"\x01")]
+            for key, uid in ((6, 0x1001b), (7, 0x1001d)):
+                status.append((key, self.data[uid][::-1] + self.data[uid + 1] + b"\0\0"))
             self.udp.sendto(frame(0x4d, 0, 0, 1, 2, status_payload(status)), self.peer)
 
 
 def exercise(executable, config, upstream_sample=False):
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp, \
+         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as points, \
+         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as imu_socket:
         udp.bind((LIDAR, 60000))
+        points.bind((LIDAR, 60101))
+        imu_socket.bind((LIDAR, 60103))
         udp.settimeout(0.002)
         device = Device(udp)
-        env = dict(os.environ, LIVOX_AGRAS_DEVICE_IP=LIDAR, LIVOX_AGRAS_BIND_IP=HOST, TZ="Asia/Shanghai")
+        env = dict(os.environ, LIVOX_AGRAS_DEVICE_IP=LIDAR, LIVOX_AGRAS_BIND_IP="0.0.0.0", TZ="Asia/Shanghai")
         process = subprocess.Popen(["stdbuf", "-oL", str(executable), str(config)], stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, env=env)
         try:
@@ -104,8 +121,8 @@ def exercise(executable, config, upstream_sample=False):
                     raise TimeoutError("SDK client did not exit")
                 if now >= device.resume and now >= next_data:
                     stamp = int((now - start) * 1e9)
-                    udp.sendto(packet(1, 0, stamp, sequence & 65535, 96, xyz), (HOST, 60001))
-                    udp.sendto(packet(0, 0, stamp, sequence & 65535, 1, imu), (HOST, 60003))
+                    points.sendto(packet(1, 0, stamp, sequence & 65535, 96, xyz), (STREAM_DEST, 60001))
+                    imu_socket.sendto(packet(0, 0, stamp, sequence & 65535, 1, imu), (STREAM_DEST, 60003))
                     sequence += 1
                     next_data = now + 0.018
                 if now >= device.resume and now >= next_push:
@@ -124,6 +141,8 @@ def exercise(executable, config, upstream_sample=False):
         if upstream_sample:
             assert device.state == 1 and 0x10023 in device.writes, output
             assert "LidarInfoChangeCallback Lidar handle" in output and "WorkModeCallack, status:0" in output, output
+            assert "Host point cloud ip addr:192.168.1.5, host point cloud port:56301" in output, output
+            assert "Host imu ip addr:192.168.1.5, host imu port:56401" in output, output
             return
         assert process.returncode == 0, output
         assert device.state == 1 and device.data[0x10023] == b"\0"

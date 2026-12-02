@@ -2,11 +2,14 @@
 #pragma once
 
 #include <atomic>
+#include <array>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include "agras_control.h"
@@ -43,7 +46,18 @@ class AgrasInput {
   using Task = std::function<void(AgrasControl*)>;
   livox_status Submit(Task task);
 
+  struct StreamEndpoint {
+    uint32_t destination_ip;  // IPv4 in network order.
+    uint16_t source_port;
+    uint16_t destination_port;
+  };
+  std::optional<StreamEndpoint> ObservedStream(bool imu) const;
+
  private:
+  struct Observation {
+    std::atomic<uint64_t> endpoint{0};
+    std::atomic<std::chrono::steady_clock::duration::rep> last_packet{0};
+  };
   void Receive();
   void MonitorDevice();
   bool ValidPacket(uint8_t* datagram, size_t size, bool imu) const;
@@ -56,6 +70,7 @@ class AgrasInput {
   int control_ = -1;
   std::atomic<bool> running_{false};
   std::atomic<uint64_t> received_{0};
+  std::array<Observation, 2> observed_;
   std::thread rx_thread_;
   std::thread control_thread_;
   std::mutex wait_mutex_;

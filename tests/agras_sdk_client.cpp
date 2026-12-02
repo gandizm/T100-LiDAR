@@ -30,7 +30,13 @@ void Discover(uint32_t id, const LivoxLidarInfo* info, void*) {
   ++discoveries;
 }
 void Status(uint32_t, uint8_t, const char* json, void*) {
-  if (std::strstr(json, "\"core_temp\":6250")) ++status_updates;
+  if (std::strstr(json, "\"core_temp\":6250") &&
+      std::strstr(json, "\"configured_destination\":{\"ip\":\"192.168.1.5\",\"port\":56301}") &&
+      std::strstr(json, "\"configured_destination\":{\"ip\":\"192.168.1.5\",\"port\":56401}") &&
+      std::strstr(json, "\"observed_source\":{\"ip\":\"127.0.0.2\",\"port\":60101}") &&
+      std::strstr(json, "\"observed_source\":{\"ip\":\"127.0.0.2\",\"port\":60103}") &&
+      std::strstr(json, "\"observed_destination\":{\"ip\":\"127.0.0.4\",\"port\":60001}") &&
+      std::strstr(json, "\"observed_destination\":{\"ip\":\"127.0.0.4\",\"port\":60003}")) ++status_updates;
 }
 void Done(livox_status s, uint32_t, LivoxLidarAsyncControlResponse* response, void*) {
   assert(response && (s == 0) == (response->ret_code == 0));
@@ -39,6 +45,21 @@ void Done(livox_status s, uint32_t, LivoxLidarAsyncControlResponse* response, vo
 }
 void Info(livox_status s, uint32_t, LivoxLidarDiagInternalInfoResponse* response, void*) {
   assert(s == 0 && response && response->ret_code == 0 && response->param_num >= 2);
+  const uint8_t point[]{192, 168, 1, 5, 0xed, 0xdb, 0xc5, 0xea};
+  const uint8_t imu[]{192, 168, 1, 5, 0x51, 0xdc, 0xc7, 0xea};
+  const uint8_t* field = response->data;
+  unsigned matched = 0;
+  for (unsigned i = 0; i < response->param_num; ++i) {
+    const auto key = field[0] | (unsigned(field[1]) << 8);
+    const auto length = field[2] | (unsigned(field[3]) << 8);
+    if (key == kKeyLidarPointDataHostIpCfg || key == kKeyLidarImuHostIpCfg) {
+      assert(length == sizeof(point));
+      assert(std::memcmp(field + 4, key == kKeyLidarPointDataHostIpCfg ? point : imu, length) == 0);
+      ++matched;
+    }
+    field += 4 + length;
+  }
+  assert(matched == 2);
   ++completions;
 }
 void Rmc(livox_status s, uint32_t, LivoxLidarRmcSyncTimeResponse* response, void*) {
@@ -80,8 +101,11 @@ int main(int argc, char** argv) {
   SetLivoxLidarImuDataCallback(Imu, nullptr);
   SetLivoxLidarInfoChangeCallback(Discover, nullptr);
   SetLivoxLidarInfoCallback(Status, nullptr);
-  Wait([] { return discoveries && status_updates && seen_points && seen_imu; });
+  Wait([] { return discoveries && seen_points && seen_imu; });
   const auto id = handle.load();
+  assert(!status_updates);
+  Call([&] { return QueryLivoxLidarInternalInfo(id, Info, nullptr); });
+  Wait([] { return status_updates > 0; });
   Call([&] { return SetLivoxLidarWorkMode(id, kLivoxLidarNormal, Done, nullptr); });
   Call([&] { return SetLivoxLidarPclDataType(id, kLivoxLidarCartesianCoordinateHighData, Done, nullptr); });
   Call([&] { return SetLivoxLidarScanPattern(id, kLivoxLidarScanPatternNoneRepetive, Done, nullptr); });

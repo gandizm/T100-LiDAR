@@ -102,6 +102,37 @@ std::vector<uint8_t> AgrasControl::Read(uint32_t uid, unsigned size) {
   return {r.begin()+9, r.end()};
 }
 
+std::array<AgrasDestination, 2> AgrasControl::ReadStreamDestinations() {
+  constexpr uint32_t first_uid = 0x0001001b;
+  constexpr std::array<uint16_t, 4> sizes{4, 2, 4, 2};
+  std::vector<uint8_t> request{4, 0};
+  for (uint32_t i = 0; i < sizes.size(); ++i) Append32(request, first_uid + i);
+  const auto reply = Request(0x42, request);
+  if (reply.size() != 43 || reply[0] != 0 || U32(&reply[1]) != 0 || U16(&reply[5]) != sizes.size())
+    throw std::runtime_error("Invalid Agras stream destination reply");
+
+  std::array<AgrasDestination, 2> destinations{};
+  unsigned seen = 0;
+  size_t offset = 7;
+  while (offset + 6 <= reply.size()) {
+    const auto index = U32(&reply[offset]) - first_uid;
+    const auto length = U16(&reply[offset + 4]);
+    offset += 6;
+    if (index >= sizes.size() || (seen & (1u << index)) || length != sizes[index] ||
+        offset + length > reply.size())
+      throw std::runtime_error("Invalid Agras stream destination field");
+    auto& destination = destinations[index / 2];
+    if (index % 2 == 0) std::reverse_copy(reply.data() + offset, reply.data() + offset + length,
+                                         destination.ip.begin());
+    else destination.port = U16(reply.data() + offset);
+    seen |= 1u << index;
+    offset += length;
+  }
+  if (seen != 0x0f || offset != reply.size())
+    throw std::runtime_error("Incomplete Agras stream destination reply");
+  return destinations;
+}
+
 void AgrasControl::SetRoi(uint8_t mask) {
   if (mask > 3) throw std::invalid_argument("Agras ROI mask must be 0..3");
   Write(kRoiUid, {mask});

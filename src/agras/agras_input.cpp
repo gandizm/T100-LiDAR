@@ -22,6 +22,7 @@ namespace {
 constexpr size_t kHeaderSize = offsetof(LivoxLidarEthernetPacket, data);
 static_assert(kHeaderSize == 36, "Agras uses the Livox 36-byte measurement header");
 constexpr size_t kPointBytes = 14;
+constexpr uint16_t kPointsPort = 60001, kImuPort = 60003;
 
 uint32_t Address(const std::string& value) {
   in_addr addr{};
@@ -38,7 +39,15 @@ int OpenSocket(uint32_t addr, uint16_t port, int buffer_size) {
   local.sin_family = AF_INET;
   local.sin_addr.s_addr = addr;
   local.sin_port = htons(port);
-  if (buffer_size > 0) setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buffer_size, sizeof(buffer_size));
+  if (buffer_size > 0) {
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buffer_size, sizeof(buffer_size));
+    const int enabled = 1;
+    if (setsockopt(fd, IPPROTO_IP, IP_PKTINFO, &enabled, sizeof(enabled)) != 0) {
+      const std::string error = std::strerror(errno);
+      close(fd);
+      throw std::runtime_error("Agras UDP receive metadata: " + error);
+    }
+  }
   if (bind(fd, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0) {
     const std::string error = std::strerror(errno);
     close(fd);
@@ -88,8 +97,8 @@ void AgrasInput::Start() {
   if (running_.load()) return;
   const uint32_t addr = Address(options_.bind_ip);
   try {
-    points_ = OpenSocket(addr, 60001, 8*1024*1024);
-    imu_ = OpenSocket(addr, 60003, 2*1024*1024);
+    points_ = OpenSocket(addr, kPointsPort, 8*1024*1024);
+    imu_ = OpenSocket(addr, kImuPort, 2*1024*1024);
     if (!options_.passive) {
       control_ = OpenSocket(addr, 0, 0);
     }
@@ -141,15 +150,45 @@ void AgrasInput::Receive() {
     for (const auto& p : ports) {
       if (!(p.revents & POLLIN)) continue;
       sockaddr_in source{};
-      socklen_t len = sizeof(source);
-      const ssize_t n = recvfrom(p.fd, data.data(), data.size(), MSG_TRUNC,
-                                 reinterpret_cast<sockaddr*>(&source), &len);
+      iovec io{data.data(), data.size()};
+      alignas(cmsghdr) char ancillary[CMSG_SPACE(sizeof(in_pktinfo))];
+      msghdr msg{};
+      msg.msg_name = &source;
+      msg.msg_namelen = sizeof(source);
+      msg.msg_iov = &io;
+      msg.msg_iovlen = 1;
+      msg.msg_control = ancillary;
+      msg.msg_controllen = sizeof(ancillary);
+      const ssize_t n = recvmsg(p.fd, &msg, MSG_TRUNC);
       if (n < 0 || size_t(n) > data.size() || source.sin_addr.s_addr != device_addr_) continue;
-      if (!ValidPacket(data.data(), size_t(n), p.fd == imu_)) continue;
+      const bool is_imu = p.fd == imu_;
+      if (!ValidPacket(data.data(), size_t(n), is_imu)) continue;
+      for (auto* cmsg = CMSG_FIRSTHDR(&msg); cmsg; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+        if (cmsg->cmsg_level != IPPROTO_IP || cmsg->cmsg_type != IP_PKTINFO ||
+            cmsg->cmsg_len < CMSG_LEN(sizeof(in_pktinfo))) continue;
+        in_pktinfo info;
+        std::memcpy(&info, CMSG_DATA(cmsg), sizeof(info));
+        auto& observation = observed_[is_imu];
+        observation.endpoint.store(uint64_t(info.ipi_addr.s_addr) << 16 | ntohs(source.sin_port),
+                                   std::memory_order_relaxed);
+        observation.last_packet.store(std::chrono::steady_clock::now().time_since_epoch().count(),
+                                      std::memory_order_release);
+        break;
+      }
       ++received_;
       callback_(device_addr_, reinterpret_cast<LivoxLidarEthernetPacket*>(data.data()));
     }
   }
+}
+
+std::optional<AgrasInput::StreamEndpoint> AgrasInput::ObservedStream(bool imu) const {
+  using Clock = std::chrono::steady_clock;
+  const auto& observation = observed_[imu];
+  const auto last = observation.last_packet.load(std::memory_order_acquire);
+  if (!last || Clock::now() - Clock::time_point(Clock::duration(last)) > std::chrono::seconds(6))
+    return std::nullopt;
+  const auto endpoint = observation.endpoint.load(std::memory_order_relaxed);
+  return StreamEndpoint{uint32_t(endpoint >> 16), uint16_t(endpoint), imu ? kImuPort : kPointsPort};
 }
 
 livox_status AgrasInput::Submit(Task task) {
