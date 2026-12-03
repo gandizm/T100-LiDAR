@@ -14,17 +14,26 @@ set(sdk_source "${CMAKE_CURRENT_BINARY_DIR}/livox-sdk2-agras")
 file(MAKE_DIRECTORY "${sdk_source}")
 file(COPY "${livox_sdk2_SOURCE_DIR}/sdk_core" "${livox_sdk2_SOURCE_DIR}/include"
      "${livox_sdk2_SOURCE_DIR}/3rdparty" DESTINATION "${sdk_source}")
-# Always initialize the two patched files from the pinned originals.
+# Always initialize the patched files from the pinned originals.
 foreach(path sdk_core/livox_lidar_sdk.cpp sdk_core/command_handler/general_command_handler.cpp
              sdk_core/data_handler/data_handler.cpp sdk_core/data_handler/data_handler.h)
   configure_file("${livox_sdk2_SOURCE_DIR}/${path}" "${sdk_source}/${path}" COPYONLY)
 endforeach()
 find_program(LIVOX_GIT NAMES git REQUIRED)
-execute_process(COMMAND "${LIVOX_GIT}" apply --whitespace=nowarn
+# The SDK copy can sit inside the driver's Git checkout. Keep Git from
+# interpreting the SDK patch paths relative to the parent repository.
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env --unset=GIT_DIR --unset=GIT_WORK_TREE
+                  "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}"
+                  "${LIVOX_GIT}" apply --whitespace=nowarn
                 "${CMAKE_CURRENT_LIST_DIR}/livox_sdk2_agras.patch"
                 WORKING_DIRECTORY "${sdk_source}" RESULT_VARIABLE patch_status)
 if(patch_status)
   message(FATAL_ERROR "The Agras patch requires the pinned Livox-SDK2 source.")
+endif()
+file(STRINGS "${sdk_source}/sdk_core/livox_lidar_sdk.cpp" agras_hook
+     REGEX "agras::Requested")
+if(NOT agras_hook)
+  message(FATAL_ERROR "The Livox SDK2 Agras patch was skipped.")
 endif()
 add_subdirectory("${sdk_source}/sdk_core" "${CMAKE_CURRENT_BINARY_DIR}/livox-sdk2-build" EXCLUDE_FROM_ALL)
 find_package(Threads REQUIRED)

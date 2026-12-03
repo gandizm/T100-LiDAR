@@ -1,11 +1,11 @@
 """Replay a bench-style Agras peer against the installed SDK2 and ROS entry points."""
+import argparse
 import datetime
 import math
 import os
 import socket
 import struct
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -156,7 +156,11 @@ def exercise(executable, config, upstream_sample=False):
 
 
 def main():
-    prefix = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("prefix", type=Path)
+    parser.add_argument("upstream_sample", type=Path, nargs="?")
+    args = parser.parse_args()
+    prefix = args.prefix.resolve()
     config = Path(__file__).parents[1] / "config/MID360_config.json"
     source = Path(__file__).with_name("agras_sdk_client.cpp")
     with tempfile.TemporaryDirectory() as tmp:
@@ -168,9 +172,9 @@ def main():
 
         compile_program(source, exe)
         exercise(exe, config)
-        if len(sys.argv) == 3:
+        if args.upstream_sample is not None:
             # The second argument is the untouched vendor SDK2 sample source.
-            compile_program(Path(sys.argv[2]), exe)
+            compile_program(args.upstream_sample, exe)
             exercise(exe, config, upstream_sample=True)
 
 
